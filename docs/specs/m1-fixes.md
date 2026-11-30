@@ -1,0 +1,24 @@
+# M1 review round 1 - fixes required (reviewer: independent Claude code-reviewer)
+
+Fix all items, keep the M1 contract (docs/specs/m1-spec.md) names/shapes. Add a regression test for every item.
+
+1. HIGH src/core/diff.ts diffLines: Hirschberg is O(N*M) even for near-identical inputs (20k lines with 1% edits = 4 s). Replace with Myers O((N+M)D) (linear-space middle snake) or patience/histogram with common prefix/suffix trimming; add a cost budget that falls back to coarse delete+insert and sets a flag (e.g. `coarse: true`). Perf test: 20k lines, 1% edits < 300 ms; brute-force LCS optimality check on random small cases.
+2. src/core/diff.ts diffBytes: trims only the suffix and compares positionally; 1 inserted byte at front marks ~1 MiB as changed; alternating input yields 1M ranges. Trim prefix too, cap range count (coalesce + truncated=true), keep memory bounded.
+3. src/core/export/redact.ts redactUrl: redact URL fragment when it looks like k=v&... (OAuth implicit tokens in Location).
+4. redact.ts: HTTP/2 pseudo-header `:path` must go through query redaction (leaked token in HAR/JSON).
+5. har.ts/redact.ts: text bodies with missing/unknown/text/plain MIME are exported unredacted. Sniff: if it parses as JSON or looks like form-urlencoded, redact accordingly. Also redact URL-like substrings in exchange.error.
+6. src/core/lint.ts: absolute-form target whose scheme/authority differs from ctx.url must emit HOST_MISMATCH (error).
+7. lint.ts DOT_SEGMENTS: treat backslash as slash (Chrome normalizes it); flag raw backslash in path.
+8. lint.ts: add error code INVALID_HEADER for header names fetch rejects (empty, non-token, pseudo-headers like :authority) and values with CR/LF/NUL.
+9. src/core/http/parse.ts: accept HTTP/2 and HTTP/3 versions (`HTTP/\d(\.\d)?`).
+10. parse.ts: input without the blank line after headers (EOF after headers, with or without trailing newline) parses with empty body and a warning "missing header terminator"; round-trip stays byte-exact.
+11. serialize.ts: byte-exactness is in a WeakMap keyed by object identity, so spread/structuredClone (IDB, postMessage) silently loses it. Store the original wire data in an internal field on the object (e.g. `_wire` with head bytes + fingerprint of method/target/version/headers) so clones round-trip; fall back to canonical when the fingerprint differs.
+12. serialize.ts canonical mode: reject (throw) CR/LF/NUL in start line, header names, header values (header injection).
+13. buildRawRequest: insert Host as the first header when absent.
+14. src/shared/db.ts: migration signature `apply(db, tx, oldVersion)` with the upgrade transaction; add `blocked`/`blocking` handling (close on versionchange); optionally cache one connection for reads.
+15. src/shared/messages.ts isRuntimeRequest: repeater/send target.host must be a bare hostname or bracketed IPv6 (validate via `new URL('https://' + host).hostname` round-trip, reject / @ : ? # \ whitespace), port integer 1-65535; capture/* tabId non-negative integer.
+16. src/shared/settings.ts mergeSettings: per-key [min,max] (e.g. maxConcurrentBodyReads 1-8, retention 1-3650 days, sizes bounded); maxBodyBytes <= bodyBudgetBytes; searchMaxBytesPerBody <= searchMaxTotalBytes; cdpMaxResourceBufferSize <= cdpMaxTotalBufferSize. Deep-freeze DEFAULT_SETTINGS and EMPTY_SCOPE (no shared mutable object).
+17. src/core/scope.ts: strip trailing dot of hostnames; ws/wss default ports; non-http(s)/ws(s) schemes are never in scope; trim rule hosts in inScope.
+18. src/core/purity.test.ts: scan .ts and .tsx; regex for chrome/browser with `.`, `?.`, `[`, globalThis.chrome/browser, DOM globals (document, window, localStorage); forbid imports from 'wxt' in src/core and src/shared.
+19. package.json: move wxt to devDependencies.
+20. Tests missing vs spec: lint positive AND negative for every code (POST with body, PATCH, single Content-Length, matching length, x-proxy / connection-id not unoverridable, accept-language not browser-managed, hasBlockingIssues false for warnings, full contents of header sets); randomized parser round-trip varying header count/case/duplicates/whitespace/obs-fold; parse errors (`HTTP/1.1 20`, `HTTP/x 200`, bad header-name token, bare CR); requestUrl errors (missing Host, Host with @ or /) and scheme default; redaction cases (multi Set-Cookie, `+`-encoded form key, top-level JSON array, policy overrides); HAR per-entry required fields, postData absent unless captured, base64 request body, chunk structure; exportJson default redaction; scope cases (`*`, exact vs subdomain, port 80 implicit, pathPrefix only, protocol any, URL object, exclude-only); settings invalid rules dropped; db index queries actually used (by-host, by-recording, by-tab, by-lastAccessed, bodies by-exchange, runs by-status) and reopen without re-running migrations; messages guard negatives.
