@@ -1,0 +1,83 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "5.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Script",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/app.js",
+        "method": "GET",
+        "headers": {
+          "If-None-Match": "\"v1\""
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSentExtraInfo",
+    "params": {
+      "requestId": "5.1",
+      "associatedCookies": [],
+      "headers": {
+        "If-None-Match": "\"v1\""
+      },
+      "connectTiming": {
+        "requestTime": 1000
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceivedExtraInfo",
+    "params": {
+      "requestId": "5.1",
+      "blockedCookies": [],
+      "headers": {
+        "ETag": "\"v1\""
+      },
+      "statusCode": 304
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "5.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Script",
+      "response": {
+        "url": "https://app.example.test/app.js",
+        "status": 200,
+        "statusText": "",
+        "headers": {
+          "Content-Type": "application/javascript",
+          "Content-Length": "2048"
+        },
+        "mimeType": "application/javascript",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2",
+        "fromDiskCache": true
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "5.1",
+      "timestamp": 1003,
+      "encodedDataLength": 0
+    }
+  }
+]

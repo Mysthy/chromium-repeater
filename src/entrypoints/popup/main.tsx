@@ -1,3 +1,10 @@
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Popup } from '../../ui/popup/Popup';
+import '../../ui/styles/popup.css';
 
-createRoot(document.getElementById('root')!).render(<h1>Chromium Repeater</h1>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Popup />
+  </StrictMode>,
+);

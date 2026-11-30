@@ -1,0 +1,219 @@
+[
+  {
+    "method": "Network.requestWillBeSentExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "associatedCookies": [],
+      "headers": {
+        ":authority": "app.example.test",
+        ":path": "/a",
+        "Cookie": "sid=1"
+      },
+      "connectTiming": {
+        "requestTime": 1000
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "4.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/a",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceivedExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "blockedCookies": [],
+      "headers": {
+        "Location": "/b",
+        "Set-Cookie": "x=1"
+      },
+      "statusCode": 302
+    }
+  },
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "4.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1001,
+      "wallTime": 1700000001,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/b",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      },
+      "redirectResponse": {
+        "url": "https://app.example.test/a",
+        "status": 302,
+        "statusText": "Found",
+        "headers": {
+          "Location": "/b"
+        },
+        "mimeType": "",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSentExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "associatedCookies": [],
+      "headers": {
+        ":authority": "app.example.test",
+        ":path": "/b",
+        "Cookie": "sid=2"
+      },
+      "connectTiming": {
+        "requestTime": 1000
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSentExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "associatedCookies": [],
+      "headers": {
+        ":authority": "app.example.test",
+        ":path": "/c",
+        "Cookie": "sid=3"
+      },
+      "connectTiming": {
+        "requestTime": 1000
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "4.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1002,
+      "wallTime": 1700000002,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/c",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      },
+      "redirectResponse": {
+        "url": "https://app.example.test/b",
+        "status": 302,
+        "statusText": "Found",
+        "headers": {
+          "Location": "/c"
+        },
+        "mimeType": "",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceivedExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "blockedCookies": [],
+      "headers": {
+        "Location": "/c",
+        "Set-Cookie": "y=1"
+      },
+      "statusCode": 302
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "4.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Fetch",
+      "response": {
+        "url": "https://app.example.test/c",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/plain"
+        },
+        "mimeType": "text/plain",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.responseReceivedExtraInfo",
+    "params": {
+      "requestId": "4.1",
+      "blockedCookies": [],
+      "headers": {
+        "Content-Type": "text/plain",
+        "Set-Cookie": "z=1"
+      },
+      "statusCode": 200
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "4.1",
+      "timestamp": 1002,
+      "dataLength": 5,
+      "encodedDataLength": 5
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "4.1",
+      "timestamp": 1003,
+      "encodedDataLength": 5
+    }
+  }
+]

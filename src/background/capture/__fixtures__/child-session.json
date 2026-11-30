@@ -1,0 +1,134 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "11.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Document",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "11.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Document",
+      "response": {
+        "url": "https://app.example.test/",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/html"
+        },
+        "mimeType": "text/html",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "11.1",
+      "timestamp": 1002,
+      "dataLength": 50,
+      "encodedDataLength": 50
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "11.1",
+      "timestamp": 1003,
+      "encodedDataLength": 50
+    }
+  },
+  {
+    "sessionId": "child-1",
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "11.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Document",
+      "frameId": "F1",
+      "request": {
+        "url": "https://widget.example.test/frame",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "sessionId": "child-1",
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "11.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Document",
+      "response": {
+        "url": "https://widget.example.test/frame",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/html"
+        },
+        "mimeType": "text/html",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "sessionId": "child-1",
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "11.1",
+      "timestamp": 1002,
+      "dataLength": 70,
+      "encodedDataLength": 70
+    }
+  },
+  {
+    "sessionId": "child-1",
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "11.1",
+      "timestamp": 1003,
+      "encodedDataLength": 70
+    }
+  }
+]

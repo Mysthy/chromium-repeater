@@ -1,0 +1,33 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "6.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://down.example.test/x",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.loadingFailed",
+    "params": {
+      "requestId": "6.1",
+      "timestamp": 1003,
+      "type": "Fetch",
+      "errorText": "net::ERR_CONNECTION_REFUSED",
+      "canceled": false
+    }
+  }
+]

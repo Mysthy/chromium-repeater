@@ -1,0 +1,134 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "10.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/api/buy",
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin",
+        "postData": "{\"n\":1}",
+        "hasPostData": true
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "10.2",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/api/buy",
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin",
+        "postData": "{\"n\":1}",
+        "hasPostData": true
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "10.2",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Fetch",
+      "response": {
+        "url": "https://app.example.test/api/buy",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "mimeType": "application/json",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "10.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Fetch",
+      "response": {
+        "url": "https://app.example.test/api/buy",
+        "status": 409,
+        "statusText": "Conflict",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "mimeType": "application/json",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "10.1",
+      "timestamp": 1002,
+      "dataLength": 9,
+      "encodedDataLength": 9
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "10.2",
+      "timestamp": 1002,
+      "dataLength": 11,
+      "encodedDataLength": 11
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "10.2",
+      "timestamp": 1003,
+      "encodedDataLength": 11
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "10.1",
+      "timestamp": 1003,
+      "encodedDataLength": 9
+    }
+  }
+]

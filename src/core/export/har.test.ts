@@ -90,3 +90,115 @@ test('binary bytes survive export even when a server labels them as text', async
   assert.equal(log.entries[0].response.content.encoding, 'base64');
   assert.equal(log.entries[0].response.content.text, '/wA=');
 });
+
+async function* from(...items: ExportEntry[]) { yield* items; }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = Record<string, any>;
+const harEntries = async (items: ExportEntry[], options: ExportOptions = opts) =>
+  (JSON.parse((await chunks(exportHar(from(...items), options))).join('')) as { log: { entries: Json[] } }).log.entries;
+
+test('every HAR entry carries the required HAR 1.2 fields, even for bare exchanges', async () => {
+  const [entry] = await harEntries([{ exchange: exchange() }]);
+  for (const key of ['startedDateTime', 'time', 'request', 'response', 'cache', 'timings']) assert.ok(key in entry, key);
+  for (const key of ['method', 'url', 'httpVersion', 'cookies', 'headers', 'queryString', 'headersSize', 'bodySize']) {
+    assert.ok(key in entry.request, 'request.' + key);
+  }
+  for (const key of ['status', 'statusText', 'httpVersion', 'cookies', 'headers', 'content', 'redirectURL', 'headersSize', 'bodySize']) {
+    assert.ok(key in entry.response, 'response.' + key);
+  }
+  for (const key of ['size', 'mimeType']) assert.ok(key in entry.response.content, 'content.' + key);
+  assert.ok(Array.isArray(entry.request.headers) && Array.isArray(entry.request.cookies) && Array.isArray(entry.request.queryString));
+  assert.equal(typeof entry.time, 'number');
+  assert.ok(!Number.isNaN(Date.parse(entry.startedDateTime)));
+  assert.equal(entry.response.status, 200);
+  assert.equal(entry.response.redirectURL, '');
+  // A failed exchange without response data still produces a valid entry.
+  const [failed] = await harEntries([{ exchange: exchange({ status: undefined, statusText: undefined, responseHeaders: undefined, endedAt: undefined,
+    httpVersion: undefined, url: 'not a url', error: 'net::ERR_FAILED' }) }]);
+  assert.equal(failed.response.status, 0);
+  assert.equal(failed.response.statusText, '');
+  assert.deepEqual(failed.response.headers, []);
+  assert.deepEqual(failed.request.queryString, []);
+  assert.equal(failed.time, 0);
+  assert.equal(failed._error, 'net::ERR_FAILED');
+});
+test('postData and content text exist only when a body was captured and bodies are included', async () => {
+  const body = utf8Encode('hello');
+  const states = ['none', 'pending', 'skipped-mime', 'skipped-too-large', 'unavailable-redirect', 'error', 'evicted-lru'] as const;
+  for (const state of states) {
+    const [entry] = await harEntries([{ exchange: exchange({ method: 'POST', requestBody: { state }, responseBody: { state, mimeType: 'text/plain' } }),
+      requestBody: body, responseBody: body }]);
+    assert.ok(!('postData' in entry.request), state);
+    assert.equal(entry.response.content.text, undefined, state);
+    assert.equal(entry.response.content._bodyState, state);
+    assert.equal(entry.request._bodyState, state);
+  }
+  const captured = { exchange: exchange({ method: 'POST', requestBody: { state: 'captured', mimeType: 'text/plain' }, responseBody: { state: 'captured', mimeType: 'text/plain' } }) };
+  // Captured state but no bytes available: still nothing to export.
+  const [missing] = await harEntries([captured]);
+  assert.ok(!('postData' in missing.request));
+  assert.equal(missing.response.content.text, undefined);
+  const [present] = await harEntries([{ ...captured, requestBody: body, responseBody: body }]);
+  assert.equal(present.request.postData.text, 'hello');
+  assert.equal(present.request.postData.mimeType, 'text/plain');
+  assert.equal(present.response.content.text, 'hello');
+  const [without] = await harEntries([{ ...captured, requestBody: body, responseBody: body }], { ...opts, includeBodies: false });
+  assert.ok(!('postData' in without.request));
+  assert.equal(without.response.content.text, undefined);
+  assert.equal(without.response.content._bodyState, 'captured');
+});
+test('binary request bodies are base64 encoded', async () => {
+  const bytes = Uint8Array.of(0, 1, 2, 255, 254);
+  const [entry] = await harEntries([{ exchange: exchange({ method: 'POST', requestBody: { state: 'captured', mimeType: 'application/octet-stream' } }), requestBody: bytes }]);
+  assert.equal(entry.request.postData.encoding, 'base64');
+  assert.equal(entry.request.postData.text, 'AAEC//4=');
+  assert.equal(entry.request.postData.mimeType, 'application/octet-stream');
+  const [labelled] = await harEntries([{ exchange: exchange({ method: 'POST', requestHeaders: [{ name: 'content-type', value: 'image/png' }],
+    requestBody: { state: 'captured' } }), requestBody: Uint8Array.of(1, 2, 3) }]);
+  assert.equal(labelled.request.postData.encoding, 'base64');
+  assert.equal(labelled.request.postData.mimeType, 'image/png');
+});
+test('output chunks: header, one chunk per exchange, footer; JSON capture gaps keep their own chunk', async () => {
+  const items: ExportEntry[] = [{ exchange: exchange({ id: 'a' }) }, { exchange: exchange({ kind: 'capture-gap', gap: { reason: 'x', from: 1 } }) },
+    { exchange: exchange({ id: 'b' }) }, { exchange: exchange({ id: 'c' }) }];
+  const har = await chunks(exportHar(from(...items), opts));
+  assert.equal(har.length, 5);
+  assert.ok(har[0].startsWith('{"log":{"version":"1.2"') && har[0].endsWith('"entries":['));
+  assert.equal(har[har.length - 1], ']}}');
+  for (const chunk of har.slice(1, -1)) assert.doesNotThrow(() => JSON.parse(chunk.replace(/^,/, '')));
+  assert.ok(har[2].startsWith(',') && !har[1].startsWith(','));
+  assert.equal(JSON.parse(har.join('')).log.entries.length, 3);
+  const json = await chunks(exportJson(from(...items), opts));
+  assert.equal(json.length, 6);
+  assert.equal(json[0], '{"format":"chromium-repeater/v1","entries":[');
+  assert.equal(json[json.length - 1], ']}');
+  assert.ok(json[2].startsWith(','));
+  assert.equal(JSON.parse(json.join('')).entries.length, 4);
+});
+test('exportJson redacts by default, including URLs, fragments, error text, text bodies without a MIME type and :path', async () => {
+  const leaky: ExportEntry = {
+    exchange: exchange({
+      url: 'https://a.test/x?token=sampleprivate#access_token=sampleprivate',
+      requestHeaders: [{ name: ':path', value: '/x?token=sampleprivate' }, { name: 'Cookie', value: 'sid=sampleprivate' }],
+      responseHeaders: [{ name: 'Set-Cookie', value: 'a=sampleprivate; Path=/\nb=sampleprivate' }, { name: 'Location', value: 'https://a.test/cb#access_token=sampleprivate' }],
+      error: 'net::ERR_ABORTED https://a.test/x?api_key=sampleprivate',
+      requestBody: { state: 'captured' }, responseBody: { state: 'captured', mimeType: 'text/plain' },
+    }),
+    requestBody: utf8Encode('{"password":"sampleprivate"}'), responseBody: utf8Encode('user=a&password=sampleprivate'),
+  };
+  for (const exporter of [exportJson, exportHar]) {
+    const text = (await chunks(exporter(from(leaky), { includeBodies: true, creator: opts.creator }))).join('');
+    assert.ok(!text.includes('sampleprivate'), exporter.name);
+    assert.ok(text.includes('REDACTED'));
+    const passthrough = (await chunks(exporter(from(leaky), { ...opts, redact: false }))).join('');
+    assert.ok(passthrough.includes('sampleprivate'));
+    assert.ok(passthrough.includes('api_key=sampleprivate'));
+  }
+  const file = JSON.parse((await chunks(exportJson(from(leaky), opts))).join(''));
+  assert.equal(file.entries[0].error, 'net::ERR_ABORTED https://a.test/x?api_key=%5BREDACTED%5D');
+  assert.equal(file.entries[0].responseBody.text, 'user=a&password=%5BREDACTED%5D');
+  assert.deepEqual(JSON.parse(file.entries[0].requestBody.text), { password: '[REDACTED]' });
+  // Redaction is applied to a copy: the caller's exchange keeps its original values.
+  assert.ok(leaky.exchange.url.includes('sampleprivate'));
+  assert.equal(leaky.exchange.error, 'net::ERR_ABORTED https://a.test/x?api_key=sampleprivate');
+});

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
 import { toSummary, type BodyRecord, type Exchange, type ExchangeSummary, type Recording,
   type RepeaterRun, type RepeaterTab } from './model';
 
@@ -15,10 +15,17 @@ export interface RepeaterDB extends DBSchema {
   meta: { key: string; value: { key: string; value: unknown } };
 }
 
-type Database = IDBPDatabase<RepeaterDB>;
-const migrations = [{
+export type Database = IDBPDatabase<RepeaterDB>;
+/** The versionchange transaction of an upgrade: lets a migration read and rewrite existing records. */
+export type UpgradeTransaction = IDBPTransaction<RepeaterDB, StoreNames<RepeaterDB>[], 'versionchange'>;
+export interface Migration {
+  /** The schema version this migration upgrades the database to. */
+  version: number;
+  apply(db: Database, tx: UpgradeTransaction, oldVersion: number): void;
+}
+export const MIGRATIONS: readonly Migration[] = [{
   version: 1,
-  apply(db: Database) {
+  apply(db) {
     const exchanges = db.createObjectStore('exchanges', { keyPath: 'id' });
     exchanges.createIndex('by-startedAt', 'startedAt');
     exchanges.createIndex('by-host', 'host');
@@ -37,22 +44,60 @@ const migrations = [{
   },
 }];
 
-export function openDb(): Promise<Database> {
-  const opening = openDB<RepeaterDB>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion, newVersion) {
-      for (const migration of migrations) {
-        if (oldVersion < migration.version && migration.version <= (newVersion ?? DB_VERSION)) migration.apply(db);
-      }
+/** Runs, in version order, every migration newer than `oldVersion` and not newer than `newVersion`. */
+export function upgradeDatabase(db: Database, tx: UpgradeTransaction, oldVersion: number, newVersion: number | null,
+  migrations: readonly Migration[] = MIGRATIONS): void {
+  const target = newVersion ?? DB_VERSION;
+  for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
+    if (oldVersion < migration.version && migration.version <= target) migration.apply(db, tx, oldVersion);
+  }
+}
+
+/**
+ * Opens an independent connection (the caller closes it). The connection steps aside when another context
+ * wants to upgrade or delete the database (`versionchange` -> `blocking`), so an upgrade is never stuck behind it.
+ */
+export function openDb(onGone?: () => void): Promise<Database> {
+  const opening: Promise<Database> = openDB<RepeaterDB>(DB_NAME, DB_VERSION, {
+    upgrade(db, oldVersion, newVersion, tx) { upgradeDatabase(db, tx, oldVersion, newVersion); },
+    blocked() {
+      // An older connection in another tab/worker has not closed yet; the open completes once it does.
+      console.warn('[chromium-repeater] database open is blocked by another connection');
     },
-    blocking() { void opening.then(db => db.close()); },
+    blocking() {
+      onGone?.();
+      void opening.then(db => db.close());
+    },
+    terminated() { onGone?.(); },
   });
   return opening;
 }
 
-// Each helper owns its connection. Public openDb callers may independently close theirs.
-async function withDb<T>(read: (db: Database) => Promise<T>): Promise<T> {
-  const db = await openDb();
-  try { return await read(db); } finally { db.close(); }
+// One cached connection serves all read helpers. It is dropped when the browser closes it or when it blocks an upgrade.
+let shared: Promise<Database> | undefined;
+function sharedDb(): Promise<Database> {
+  if (!shared) {
+    const opening: Promise<Database> = openDb(() => { if (shared === opening) shared = undefined; });
+    shared = opening;
+    opening.catch(() => { if (shared === opening) shared = undefined; });
+  }
+  return shared;
+}
+/** Closes the cached connection used by the read helpers (the next call reopens it). */
+export async function closeSharedDb(): Promise<void> {
+  const current = shared;
+  shared = undefined;
+  if (current) (await current.catch(() => undefined))?.close();
+}
+async function withDb<T>(run: (db: Database) => Promise<T>): Promise<T> {
+  try {
+    return await run(await sharedDb());
+  } catch (error) {
+    // The cached connection may have been closed by the browser between calls: retry once on a fresh one.
+    if (!(error instanceof Error) || error.name !== 'InvalidStateError') throw error;
+    await closeSharedDb();
+    return run(await sharedDb());
+  }
 }
 export const getExchange = (id: string) => withDb(db => db.get('exchanges', id));
 export const getBody = (id: string) => withDb(db => db.get('bodies', id));

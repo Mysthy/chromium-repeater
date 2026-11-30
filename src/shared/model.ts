@@ -34,6 +34,8 @@ export interface Exchange {
   requestHeaders: Header[];
   requestHeadersSource: HeaderSource | 'none';
   status?: number;
+  /** Wire status when it differs from `status` (e.g. 304 revalidation shown as 200). */
+  wireStatus?: number;
   statusText?: string;
   responseHeaders?: Header[];
   responseHeadersSource?: HeaderSource;
@@ -58,11 +60,16 @@ export interface ExchangeSummary extends Pick<Exchange,
   'id' | 'kind' | 'startedAt' | 'method' | 'url' | 'host' | 'status' | 'mimeType' | 'source' | 'tabId' | 'flags' | 'inScope' | 'error'> {
   responseSize?: number;
   responseBodyState: BodyState;
+  wireStatus?: number;
+  gap?: { reason: string; from: number; to?: number };
 }
 export function toSummary(e: Exchange): ExchangeSummary {
   const { id, kind, startedAt, method, url, host, status, mimeType, source, tabId, flags, inScope, error } = e;
-  return { id, kind, startedAt, method, url, host, status, mimeType, source, tabId, flags, inScope, error,
+  const summary: ExchangeSummary = { id, kind, startedAt, method, url, host, status, mimeType, source, tabId, flags, inScope, error,
     responseSize: e.responseBody.size, responseBodyState: e.responseBody.state };
+  if (e.wireStatus !== undefined) summary.wireStatus = e.wireStatus;
+  if (e.gap !== undefined) summary.gap = e.gap;
+  return summary;
 }
 
 export interface BodyRecord {

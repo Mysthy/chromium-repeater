@@ -1,0 +1,73 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "7.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Stylesheet",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/logo.css",
+        "method": "GET",
+        "headers": {
+          "Accept": "*/*"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.requestServedFromCache",
+    "params": {
+      "requestId": "7.1"
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "7.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Stylesheet",
+      "response": {
+        "url": "https://app.example.test/logo.css",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/css"
+        },
+        "mimeType": "text/css",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2",
+        "fromDiskCache": true
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "7.1",
+      "timestamp": 1002,
+      "dataLength": 300,
+      "encodedDataLength": 0
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "7.1",
+      "timestamp": 1003,
+      "encodedDataLength": 0
+    }
+  }
+]

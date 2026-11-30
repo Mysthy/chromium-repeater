@@ -1,0 +1,67 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "3.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Fetch",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/api/upload",
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin",
+        "hasPostData": true
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "3.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Fetch",
+      "response": {
+        "url": "https://app.example.test/api/upload",
+        "status": 201,
+        "statusText": "Created",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "mimeType": "application/json",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "3.1",
+      "timestamp": 1002,
+      "dataLength": 10,
+      "encodedDataLength": 10
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "3.1",
+      "timestamp": 1003,
+      "encodedDataLength": 10
+    }
+  }
+]

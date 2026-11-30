@@ -1,3 +1,4 @@
+import { deepFreeze } from '../core/freeze';
 import { EMPTY_SCOPE, type Scope, type ScopeRule } from '../core/scope';
 
 export interface Settings {
@@ -18,7 +19,9 @@ export interface Settings {
 }
 const MiB = 1024 * 1024;
 export const SETTINGS_STORAGE_KEY = 'settings';
-export const DEFAULT_SETTINGS: Settings = {
+const GiB = 1024 * MiB;
+/** Deeply frozen shared defaults: mergeSettings() returns fresh, mutable copies. */
+export const DEFAULT_SETTINGS: Settings = deepFreeze({
   scope: EMPTY_SCOPE,
   bodiesOnlyInScope: true,
   bodyMimeAllowlist: [
@@ -37,7 +40,25 @@ export const DEFAULT_SETTINGS: Settings = {
   searchMaxBytesPerBody: MiB,
   searchMaxTotalBytes: 64 * MiB,
   redactExportsByDefault: true,
-};
+});
+
+type NumericKey = 'maxBodyBytes' | 'bodyBudgetBytes' | 'maxConcurrentBodyReads' | 'maxExchanges'
+  | 'maxBodyStoreBytes' | 'metadataRetentionDays' | 'cdpMaxResourceBufferSize' | 'cdpMaxTotalBufferSize'
+  | 'searchMaxBytesPerBody' | 'searchMaxTotalBytes';
+/** Inclusive [min, max] for every numeric setting. Out-of-range finite values are clamped. */
+export const SETTINGS_BOUNDS: Readonly<Record<NumericKey, readonly [number, number]>> = deepFreeze({
+  maxBodyBytes: [1, 512 * MiB],
+  bodyBudgetBytes: [1, 16 * GiB],
+  maxConcurrentBodyReads: [1, 8],
+  maxExchanges: [1, 10_000_000],
+  maxBodyStoreBytes: [1, 64 * GiB],
+  metadataRetentionDays: [1, 3650],
+  // Chrome DevTools Protocol takes these as 32-bit integers.
+  cdpMaxResourceBufferSize: [1, 0x7fffffff],
+  cdpMaxTotalBufferSize: [1, 0x7fffffff],
+  searchMaxBytesPerBody: [1, 512 * MiB],
+  searchMaxTotalBytes: [1, 16 * GiB],
+} as const);
 
 function mimePatternMatches(mime: string, pattern: string): boolean {
   const glob = pattern.trim().toLowerCase();
@@ -56,7 +77,11 @@ function readRules(rules: unknown): ScopeRule[] {
     && ['any', 'http', 'https'].includes(r.protocol) && typeof r.host === 'string' && r.host.trim()
     && (r.port === undefined || (Number.isInteger(r.port) && r.port >= 1 && r.port <= 65535))
     && (r.pathPrefix === undefined || typeof r.pathPrefix === 'string'))
-    .map(r => ({ ...r, host: r.host.trim() }));
+    .map((r): ScopeRule => ({
+      enabled: r.enabled, protocol: r.protocol, host: r.host.trim(),
+      ...(r.port === undefined ? {} : { port: r.port }),
+      ...(r.pathPrefix === undefined ? {} : { pathPrefix: r.pathPrefix }),
+    }));
 }
 export function mergeSettings(partial: Partial<Settings> | null = {}): Settings {
   const p = partial ?? {};
@@ -70,15 +95,16 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
   for (const key of ['bodiesOnlyInScope', 'redactExportsByDefault'] as const) {
     if (typeof p[key] === 'boolean') settings[key] = p[key];
   }
-  for (const key of ['maxBodyBytes', 'bodyBudgetBytes', 'maxConcurrentBodyReads', 'maxExchanges',
-    'maxBodyStoreBytes', 'metadataRetentionDays', 'cdpMaxResourceBufferSize', 'cdpMaxTotalBufferSize',
-    'searchMaxBytesPerBody', 'searchMaxTotalBytes'] as const) {
+  for (const key of Object.keys(SETTINGS_BOUNDS) as NumericKey[]) {
     const value = p[key];
     if (typeof value === 'number' && Number.isFinite(value)) {
-      const upper = key.startsWith('cdp') ? 0x7fffffff : Number.MAX_SAFE_INTEGER;
-      settings[key] = Math.min(upper, Math.max(1, Math.trunc(value)));
+      const [min, max] = SETTINGS_BOUNDS[key];
+      settings[key] = Math.min(max, Math.max(min, Math.trunc(value)));
     }
   }
+  // Cross-field constraints: a single item can never be larger than its total budget.
+  settings.maxBodyBytes = Math.min(settings.maxBodyBytes, settings.bodyBudgetBytes);
+  settings.searchMaxBytesPerBody = Math.min(settings.searchMaxBytesPerBody, settings.searchMaxTotalBytes);
   settings.cdpMaxResourceBufferSize = Math.min(settings.cdpMaxResourceBufferSize, settings.cdpMaxTotalBufferSize);
   return settings;
 }

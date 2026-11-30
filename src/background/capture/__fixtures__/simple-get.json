@@ -1,0 +1,96 @@
+[
+  {
+    "method": "Network.requestWillBeSent",
+    "params": {
+      "requestId": "1.1",
+      "loaderId": "L1",
+      "documentURL": "https://app.example.test/",
+      "timestamp": 1000,
+      "wallTime": 1700000000,
+      "type": "Document",
+      "frameId": "F1",
+      "request": {
+        "url": "https://app.example.test/index.html",
+        "method": "GET",
+        "headers": {
+          "Accept": "text/html",
+          "User-Agent": "UA"
+        },
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin"
+      }
+    }
+  },
+  {
+    "method": "Network.requestWillBeSentExtraInfo",
+    "params": {
+      "requestId": "1.1",
+      "associatedCookies": [],
+      "headers": {
+        "Accept": "text/html",
+        "User-Agent": "UA",
+        "Cookie": "sid=abc"
+      },
+      "connectTiming": {
+        "requestTime": 1000
+      }
+    }
+  },
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "1.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Document",
+      "response": {
+        "url": "https://app.example.test/index.html",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/html",
+          "Content-Length": "400"
+        },
+        "mimeType": "text/html",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.responseReceivedExtraInfo",
+    "params": {
+      "requestId": "1.1",
+      "blockedCookies": [],
+      "headers": {
+        "Content-Type": "text/html",
+        "Set-Cookie": "a=1\nb=2",
+        "Content-Length": "400"
+      },
+      "statusCode": 200
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "1.1",
+      "timestamp": 1002,
+      "dataLength": 1000,
+      "encodedDataLength": 400
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "1.1",
+      "timestamp": 1003,
+      "encodedDataLength": 400
+    }
+  }
+]

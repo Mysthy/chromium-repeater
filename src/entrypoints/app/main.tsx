@@ -1,3 +1,10 @@
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from '../../ui/app/App';
+import '../../ui/styles/app.css';
 
-createRoot(document.getElementById('root')!).render(<h1>HTTP History</h1>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

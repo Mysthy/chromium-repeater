@@ -1,0 +1,53 @@
+[
+  {
+    "method": "Network.responseReceived",
+    "params": {
+      "requestId": "12.1",
+      "loaderId": "L1",
+      "timestamp": 1001,
+      "type": "Fetch",
+      "response": {
+        "url": "https://app.example.test/long-poll",
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "Content-Type": "text/plain"
+        },
+        "mimeType": "text/plain",
+        "connectionReused": false,
+        "connectionId": 1,
+        "remoteIPAddress": "203.0.113.7",
+        "remotePort": 443,
+        "encodedDataLength": 0,
+        "protocol": "h2"
+      },
+      "hasExtraInfo": true,
+      "frameId": "F1"
+    }
+  },
+  {
+    "method": "Network.dataReceived",
+    "params": {
+      "requestId": "12.1",
+      "timestamp": 1002,
+      "dataLength": 10,
+      "encodedDataLength": 10
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "12.1",
+      "timestamp": 1003,
+      "encodedDataLength": 10
+    }
+  },
+  {
+    "method": "Network.loadingFinished",
+    "params": {
+      "requestId": "12.2",
+      "timestamp": 1003,
+      "encodedDataLength": 5
+    }
+  }
+]

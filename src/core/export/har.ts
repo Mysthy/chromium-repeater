@@ -1,7 +1,7 @@
 import { base64Encode, isProbablyText, utf8Decode } from '../bytes';
 import { getHeader } from '../http/headers';
 import type { BodyInfo, Exchange } from '../../shared/model';
-import { redactBody, redactHeaders, redactUrl, type RedactionPolicy } from './redact';
+import { redactBody, redactHeaders, redactUrl, redactUrlsInText, type RedactionPolicy } from './redact';
 
 export interface ExportEntry { exchange: Exchange; requestBody?: Uint8Array; responseBody?: Uint8Array }
 export interface ExportOptions { redact?: boolean; includeBodies: boolean; policy?: RedactionPolicy; creator: { name: string; version: string } }
@@ -18,7 +18,8 @@ export function exportContent(info: BodyInfo, bytes: Uint8Array | undefined, mim
 export function exportMetadata(e: Exchange, opts: ExportOptions): Exchange {
   if (opts.redact === false) return e;
   return { ...e, url: redactUrl(e.url, opts.policy), requestHeaders: redactHeaders(e.requestHeaders, opts.policy),
-    responseHeaders: e.responseHeaders && redactHeaders(e.responseHeaders, opts.policy) };
+    responseHeaders: e.responseHeaders && redactHeaders(e.responseHeaders, opts.policy),
+    ...(e.error === undefined ? {} : { error: redactUrlsInText(e.error, opts.policy) }) };
 }
 export function bodyMime(e: Exchange, part: 'request' | 'response'): string {
   if (part === 'request') return e.requestBody.mimeType || getHeader(e.requestHeaders, 'content-type') || '';
@@ -51,6 +52,7 @@ function harEntry(input: ExportEntry, opts: ExportOptions) {
       bodySize: e.responseBody.size ?? input.responseBody?.length ?? -1, _bodyState: e.responseBody.state,
     },
     cache: {}, timings: { send: 0, wait: elapsed, receive: 0 }, _source: e.source, _flags: e.flags,
+    ...(e.error === undefined ? {} : { _error: e.error }),
   };
 }
 
