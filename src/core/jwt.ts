@@ -35,6 +35,7 @@ export interface JwtTimestamps {
 }
 
 const TOKEN_RE = /^[A-Za-z0-9_-]+$/;
+const SAFE_JWT_TOKEN_RE = /^[A-Za-z0-9_.-]+$/;
 const RFC_TOKEN_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const JWT_FIND_RE = /(eyJ[A-Za-z0-9_-]{3,}\.eyJ[A-Za-z0-9_-]{3,}\.[A-Za-z0-9_-]*)(?=$|[^A-Za-z0-9_.-])/g;
 
@@ -176,7 +177,13 @@ export async function signJwt(opts: SignJwtOptions): Promise<string> {
   const signingInput = `${headerSeg}.${payloadSeg}`;
 
   if (opts.alg === 'none') return `${signingInput}.`;
-  if (opts.alg === 'keep') return `${signingInput}.${opts.existingSignature ?? ''}`;
+  if (opts.alg === 'keep') {
+    const existingSig = opts.existingSignature ?? '';
+    if (existingSig && !TOKEN_RE.test(existingSig)) {
+      throw new Error('Invalid JWT signature segment');
+    }
+    return `${signingInput}.${existingSig}`;
+  }
 
   const sig = await signHmac(opts.alg, signingInput, opts.secret ?? '', Boolean(opts.secretIsBase64));
   return `${signingInput}.${sig}`;
@@ -216,6 +223,7 @@ function updateContentLengthHeader(raw: string): string {
 }
 
 export function replaceJwtSpan(raw: string, start: number, end: number, nextToken: string): string {
+  if (/[\r\n\0]/.test(nextToken)) throw new Error('Invalid JWT token characters');
   const bodyOffset = findBodyOffset(raw);
   const nextRaw = raw.slice(0, start) + nextToken + raw.slice(end);
   return start >= bodyOffset ? updateContentLengthHeader(nextRaw) : nextRaw;
@@ -226,6 +234,7 @@ function escapeRegExp(text: string): string {
 }
 
 export function injectJwtIntoRequest(raw: string, token: string, target: JwtInjectTarget): string {
+  if (!SAFE_JWT_TOKEN_RE.test(token)) throw new Error('Invalid JWT token');
   const sep = raw.includes('\r\n') ? '\r\n' : '\n';
   const splitIdx = raw.indexOf(sep + sep);
   const hasBlank = splitIdx >= 0;
@@ -251,7 +260,7 @@ export function injectJwtIntoRequest(raw: string, token: string, target: JwtInje
       const existing = lines[idx].slice(colon + 1).trim();
       const pattern = new RegExp(`(^|;\\s*)${escapeRegExp(cookieName)}=[^;]*`);
       const nextCookie = pattern.test(existing)
-        ? existing.replace(pattern, `$1${cookieName}=${token}`)
+        ? existing.replace(pattern, (_match, prefix: string) => `${prefix}${cookieName}=${token}`)
         : existing ? `${existing}; ${cookieName}=${token}` : `${cookieName}=${token}`;
       lines[idx] = `Cookie: ${nextCookie}`;
     } else {

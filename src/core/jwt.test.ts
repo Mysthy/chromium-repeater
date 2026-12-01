@@ -124,3 +124,21 @@ test('extractJwtTimestamps flags expired and not-yet-valid numeric claims', () =
     notYetValid: true,
   });
 });
+
+test('jwt hardening rejects CRLF injection, invalid kept signatures, and handles $ in cookie names', async () => {
+  await assert.rejects(() =>
+    signJwt({
+      header: { alg: 'RS256' },
+      payload: { sub: '1' },
+      alg: 'keep',
+      existingSignature: 'bad\r\nsig',
+    }),
+  );
+
+  const base = 'GET /api HTTP/1.1\r\nHost: example.com\r\nCookie: $&tok=old; a=1\r\n\r\n';
+  assert.throws(() => injectJwtIntoRequest(base, 'eyJa.eyJb.sig\r\nX-Evil: 1', { kind: 'authorization' }));
+  assert.throws(() => replaceJwtSpan(base, 0, 3, 'BAD\r\nLINE'));
+
+  const replaced = injectJwtIntoRequest(base, 'eyJa.eyJb.sig', { kind: 'cookie', name: '$&tok' });
+  assert.ok(replaced.includes('Cookie: $&tok=eyJa.eyJb.sig; a=1\r\n'));
+});

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isProbablyText } from '../../core/bytes';
+import { base64Encode, isProbablyText } from '../../core/bytes';
 import { getHeader } from '../../core/http/headers';
 import type { RepeaterRun } from '../../shared/model';
 import { useI18n } from '../i18n';
@@ -11,6 +11,7 @@ import {
   buildSandboxHtml,
   classifyRenderBody,
   decodeBodyText,
+  isSafeRasterImageMime,
   safeBaseHref,
 } from './renderModel';
 import { StatusBadge } from './ResponseView';
@@ -22,20 +23,38 @@ export interface RenderViewProps {
 
 function ImagePreview({ bytes, mime }: { bytes: Uint8Array; mime: string }) {
   const { t } = useI18n();
-  const [url, setUrl] = useState<string | null>(null);
+  const isSvg = mime === 'image/svg+xml';
+  const isRaster = isSafeRasterImageMime(mime);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [dims, setDims] = useState<{ width: number; height: number } | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const svgDataUrl = useMemo(() => {
+    if (!isSvg || bytes.length > RENDER_MAX_BYTES) return null;
+    return `data:image/svg+xml;base64,${base64Encode(bytes)}`;
+  }, [bytes, isSvg]);
+
   useEffect(() => {
     setDims(null);
+    if (!isSvg && !isRaster) {
+      setBlobUrl(null);
+      setFailed(true);
+      return;
+    }
     setFailed(false);
+    if (isSvg) {
+      setBlobUrl(null);
+      return;
+    }
     const copy = bytes.slice(0, bytes.length);
     const objectUrl = URL.createObjectURL(new Blob([copy], { type: mime }));
-    setUrl(objectUrl);
+    setBlobUrl(objectUrl);
     return () => {
       URL.revokeObjectURL(objectUrl);
     };
-  }, [bytes, mime]);
+  }, [bytes, mime, isSvg, isRaster]);
+
+  const imgSrc = isSvg ? svgDataUrl : blobUrl;
 
   if (failed) {
     return (
@@ -52,9 +71,9 @@ function ImagePreview({ bytes, mime }: { bytes: Uint8Array; mime: string }) {
           {t('repeater.render.imgDims', { width: dims.width, height: dims.height })}
         </span>
       )}
-      {url && (
+      {imgSrc && (
         <img
-          src={url}
+          src={imgSrc}
           alt={t('repeater.render.frameTitle')}
           className="repeater-render-image"
           onLoad={e => {
@@ -86,7 +105,8 @@ function RenderBody({
 
   const classified = useMemo(() => classifyRenderBody(contentType, bytes), [contentType, bytes]);
   const effectiveKind = forceHtml ? 'html' : classified.kind;
-  const capped = effectiveKind === 'html' && bytes.length > RENDER_MAX_BYTES;
+  const isSvg = effectiveKind === 'image' && classified.mime === 'image/svg+xml';
+  const capped = (effectiveKind === 'html' || isSvg) && bytes.length > RENDER_MAX_BYTES;
   const canForceHtml = effectiveKind === 'unsupported' && isProbablyText(bytes.subarray(0, 65536));
 
   const srcDoc = useMemo(() => {
@@ -156,7 +176,7 @@ function RenderBody({
         </div>
       )}
 
-      {effectiveKind === 'image' && <ImagePreview bytes={bytes} mime={classified.mime} />}
+      {effectiveKind === 'image' && !(isSvg && capped) && <ImagePreview bytes={bytes} mime={classified.mime} />}
 
       {effectiveKind === 'unsupported' && (
         <div className="repeater-render-unsupported">

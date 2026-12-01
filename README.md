@@ -1,8 +1,21 @@
 # Chromium Repeater
 
-Chromium Manifest V3 extension providing a Burp-style **HTTP History** and **Repeater** inside the browser.
+Chromium Manifest V3 extension providing a Burp Suite-style **HTTP History** and **Repeater** inside the browser, styled with an Apple Human Interface Guidelines x Burp Workbench UI (Dark & Light themes, English & Russian).
 
-**Authorized testing only.** Use this extension only against applications and systems you have explicit permission to test. All captured traffic, request tabs, and run history remain local in browser storage (`IndexedDB` and `chrome.storage`). The extension makes no outbound network calls except Repeater requests explicitly triggered by the user.
+**Authorized testing only.** Use this extension only against applications and systems you have explicit permission to test. All captured traffic, request tabs, and run history remain local in browser storage (`IndexedDB` and `chrome.storage`). The extension makes no outbound network calls except Repeater requests explicitly triggered by the user (and optional user-toggled external assets inside the sandboxed Render preview).
+
+## Features
+
+- **HTTP History (Live Streaming & Capture Picker):** Virtualized request/response table with real-time streaming (`50 ms` UI batching, `Live / Paused` toggle with buffered queue, `Follow newest` + `↑ N new` jump pill, `1.4 s` fresh-row highlight), direct web-tab capture picker (`chrome.debugger`), method/status/MIME/scope/source filtering, full-text & regex search inside a bounded Web Worker, **Raw / Pretty / Hex / Headers** inspector with secret masking & per-field reveal, and **HAR 1.2 / JSON** export (redacted by default).
+- **Repeater (`Raw` + `JWT` + `Response` + `Render` + `Compare`):** Multi-tab raw HTTP editor (`CodeMirror 6`), automatic scheme/host/port inference, live browser-transport linter, `Send` via service-worker `fetch` + temporary per-send `declarativeNetRequest` session rules, **Sent headers** (`webRequest`), **Myers line/byte Diff**, **Sandboxed Render** preview (HTML in `sandbox=""` iframe with offline strict CSP by default + raster images + opaque-origin SVG preview), and built-in **JSON Web Token (JWT)** inspector/editor/signer (`HS256`/`HS384`/`HS512`, `alg: none` variants, keep-signature, quick `iat`/`exp` claims, and in-place / header / cookie injection).
+- **UI, Themes & Localization:** Burp Dark & Apple Light themes, `Auto / EN / RU` language selector in Settings + quick `EN | RU` and theme toggles in both the workspace and popup.
+
+## Security Model
+
+- All runtime and port messages to the service worker validate sender extension origin (`isOwnSender`) and message schemas (`isRuntimeRequest`).
+- Repeater **Render** isolates HTML responses in `<iframe sandbox="" referrerPolicy="no-referrer">` with a leading `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; base-uri 'none'; form-action 'none'; ...`) injected before comments/body tags, strips `http-equiv="refresh"`, renders SVG via opaque-origin `data:image/svg+xml;base64,...`, and disables external network loads by default.
+- Exported HAR/JSON and History headers redact sensitive headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`, CSRF tokens), credentials in URLs, and sensitive JSON/form keys by default.
+- See [`TECH_DEBT_AUDIT.md`](TECH_DEBT_AUDIT.md) for the full 9-dimension security and technical debt audit.
 
 ## Requirements
 
@@ -22,7 +35,7 @@ Available npm scripts:
 
 - `npm run build` — build the production MV3 extension into `.output/chrome-mv3`
 - `npm run dev` — start WXT in development mode
-- `npm run zip` — package the extension archive via WXT
+- `npm run zip` — package the extension archive via WXT into `.output/chromium-repeater-0.1.0-chrome.zip`
 - `npm test` — run the Vitest suite
 - `npm run typecheck` — run `wxt prepare && tsc --noEmit`
 - `npm run echo-server` — start the local HTTP test fixture server on `http://127.0.0.1:8787` for manual browser checks (`/echo`, `/redirect`, `/etag`, `/gzip`, `/set-cookie`, `/slow?ms=`)
@@ -32,14 +45,7 @@ Available npm scripts:
 1. Run `npm run build` to generate `.output/chrome-mv3`.
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Click **Load unpacked** and select the `.output/chrome-mv3` directory.
-4. Click the extension toolbar icon to open the popup, then click **Open History** to launch the full workspace (`app.html`).
-
-## Usage
-
-- **Capture (Popup):** Choose **Record (debugger)** on the active tab for full CDP capture with bodies, **Record metadata only** (`webRequest`, prompts for `<all_urls>` host access) for metadata-only capture without bodies, or **Stop**. You can also add the active tab's host to scope directly from the popup.
-- **Scope and Settings (`Settings` view):** Configure include/exclude scope rules (protocol, host glob, port, path prefix), body capture limits, MIME allowlist, retention/LRU caps, search byte limits, and default export redaction.
-- **HTTP History (`History` view):** Inspect virtualized request/response rows, filter by scope/method/status/MIME/source/flags, run full-text or regex search (in a Web Worker with byte budgets), view bodies as **Raw / Pretty / Hex / Headers** (with masked secrets and per-field reveal), check active recording intervals, export filtered traffic to **HAR 1.2** or **JSON** (secrets redacted by default; bodies opt-in), or click **Send to Repeater**.
-- **Repeater (`Repeater` view):** Manage multiple tabs, paste a raw HTTP request (with automatic target inference), inspect live lint errors/warnings before sending, click **Send** (requests optional host permission for the target origin), review response status/headers/body, inspect **Sent headers as reported by Chrome**, and compare two runs (line diff or byte-range summary).
+4. Click the extension toolbar icon to open the popup, or switch directly between tabs in the **History** toolbar and launch `app.html`.
 
 ## Permissions
 
@@ -51,15 +57,15 @@ Declared in `wxt.config.ts`:
 - `storage` — persist user settings (`chrome.storage.local`) and active capture state across restarts (`chrome.storage.session`).
 - `unlimitedStorage` — store captured exchanges, bodies, and Repeater runs in IndexedDB without small default storage caps.
 - `webNavigation` — detect popups opened from a tab being recorded via `chrome.debugger` and attach capture to the new tab.
-- `tabs` — inspect the active tab from the popup, verify recovered tabs on startup, and open `app.html`.
+- `tabs` — inspect web tabs in the popup and History live-capture picker, verify recovered tabs on startup, and open `app.html`.
 - `optional_host_permissions: ["<all_urls>"]` — granted on demand only when enabling `webRequest` metadata-only capture or sending a Repeater request to a target origin.
 
 ## Architecture
 
-- [`src/core/`](src/core/) — pure, Chrome-free TypeScript: lossless HTTP parser/serializer (`src/core/http/`), browser transport linter (`lint.ts`), scope matcher (`scope.ts`), Myers line/byte diff (`diff.ts`), and streaming HAR/JSON exporters with redaction (`src/core/export/`).
+- [`src/core/`](src/core/) — pure, Chrome-free TypeScript: lossless HTTP parser/serializer (`src/core/http/`), browser transport linter (`lint.ts`), scope matcher (`scope.ts`), Myers line/byte diff (`diff.ts`), Web Crypto JWT parser/signer/injector (`jwt.ts`), and streaming HAR/JSON exporters with redaction (`src/core/export/`).
 - [`src/shared/`](src/shared/) — shared types (`model.ts`), validated settings (`settings.ts`), IndexedDB schema and read helpers (`db.ts`), and typed runtime/port messaging contracts (`messages.ts`).
 - [`src/background/`](src/background/) — MV3 service worker: capture sources (`CdpSource`, `WebRequestSource`), correlators, collector ownership registry, shared body-read budget, batched LRU/retention storage writer, restart recovery, and Repeater `BrowserTransport` (`src/background/repeater/`) using `fetch` plus temporary DNR session rules.
-- [`src/ui/`](src/ui/) — React UI for `app.html` (`History`, `Repeater`, `Settings`), Web Worker search, CodeMirror 6 editors, TanStack Virtual grid, and popup.
+- [`src/ui/`](src/ui/) — React UI for `app.html` (`History`, `Repeater`, `Render`, `JWT`, `Settings`), Web Worker search, CodeMirror 6 editors, TanStack Virtual grid, localization (`src/ui/i18n/`), themes (`src/ui/styles/`), and popup.
 
 Further design details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and milestone specs in [`docs/specs/`](docs/specs/).
 
@@ -90,3 +96,7 @@ Unit and integration tests mock `chrome.*` APIs and `fetch`. Before relying on a
 8. `canceled_by_user` debugger detach state surviving service-worker restarts without re-attaching.
 9. Flattened child targets (OOPIFs, dedicated workers) on Chrome 125+.
 10. Memory usage and UI responsiveness with ~20 tabs actively recording.
+
+## License
+
+[MIT](LICENSE)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   decodeJwt,
   extractJwtTimestamps,
@@ -79,6 +79,16 @@ export function JwtPanel({ raw, onApplyRaw }: JwtPanelProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadDecoded = (item: DetectedJwt, index: number) => {
     setSelectedIdx(index);
@@ -338,6 +348,8 @@ export function JwtPanel({ raw, onApplyRaw }: JwtPanelProps) {
                 type="text"
                 className="input mono"
                 value={secret}
+                autoComplete="off"
+                spellCheck={false}
                 placeholder={t('jwt.sign.secretPlaceholder')}
                 onChange={e => setSecret(e.target.value)}
               />
@@ -369,7 +381,11 @@ export function JwtPanel({ raw, onApplyRaw }: JwtPanelProps) {
               onClick={() => {
                 void navigator.clipboard?.writeText(builtToken);
                 setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
+                if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+                copiedTimerRef.current = setTimeout(() => {
+                  copiedTimerRef.current = null;
+                  setCopied(false);
+                }, 1500);
               }}
             >
               {copied ? t('jwt.copied') : t('jwt.copy')}

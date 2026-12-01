@@ -55,6 +55,10 @@ test('classifyRenderBody detects HTML, images, SVG, sniffed bodies, and unsuppor
     kind: 'unsupported',
     mime: 'application/json',
   });
+  assert.deepEqual(classifyRenderBody('image/x-weird-html', utf8Encode('<html/>')), {
+    kind: 'unsupported',
+    mime: 'image/x-weird-html',
+  });
 });
 
 test('safeBaseHref allows only http/https URLs and rejects unsafe schemes', () => {
@@ -65,22 +69,37 @@ test('safeBaseHref allows only http/https URLs and rejects unsafe schemes', () =
   assert.equal(safeBaseHref('not a url'), null);
 });
 
-test('neutralizeMetaRefresh blocks http-equiv refresh redirects case-insensitively', () => {
-  const input = '<meta content="0;url=https://evil.example" HTTP-EQUIV="Refresh"><meta name="x" content="y">';
+test('neutralizeMetaRefresh blocks http-equiv refresh redirects across whitespace, entity, and slash variants', () => {
+  const input =
+    '<meta content="0;url=https://evil.example" HTTP-EQUIV="Refresh">' +
+    '<meta http-equiv=" refresh" content="0;url=https://evil.example">' +
+    '<meta http-equiv="&#x72;efresh" content="0;url=https://evil.example">' +
+    '<meta/http-equiv=refresh content="0;url=https://evil.example">' +
+    '<meta name="a>b" http-equiv="refresh" content="0;url=https://evil.example">' +
+    '<meta name="x" content="y">';
   const out = neutralizeMetaRefresh(input);
-  assert.ok(!/http-equiv\s*=\s*["']?refresh/i.test(out));
-  assert.ok(out.includes('data-blocked-equiv="Refresh"'));
+  assert.ok(!/[\s/<]http-equiv\b/i.test(out));
+  assert.equal((out.match(/data-blocked-equiv=/gi) ?? []).length, 5);
   assert.ok(out.includes('<meta name="x" content="y">'));
 });
 
-test('buildSandboxHtml injects strict offline CSP by default and relaxed external CSP + base only on opt-in', () => {
+test('buildSandboxHtml injects strict offline CSP before any HTML comments or body tags and relaxed external CSP + base on opt-in', () => {
   const raw = '<!doctype html><html><head><title>Test</title></head><body><h1>Hi</h1></body></html>';
   const offline = buildSandboxHtml(raw, { baseUrl: 'https://example.com/app/page', allowExternal: false });
-  assert.ok(offline.includes('<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:;">'));
+  assert.ok(
+    offline.includes(
+      '<!doctype html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\';">',
+    ),
+  );
   assert.ok(!offline.includes('<base '));
 
+  const commentedBypass = '<!--<head>--><html><head></head><body><img src="https://evil.example/track"></body></html>';
+  const hardened = buildSandboxHtml(commentedBypass, { allowExternal: false });
+  assert.ok(hardened.startsWith('<head><meta http-equiv="Content-Security-Policy"'));
+  assert.ok(hardened.indexOf('Content-Security-Policy') < hardened.indexOf('<!--'));
+
   const external = buildSandboxHtml(raw, { baseUrl: 'https://example.com/app/a"b', allowExternal: true });
-  assert.ok(external.includes("style-src 'unsafe-inline' http: https: data:; img-src http: https: data:;"));
+  assert.ok(external.includes("style-src 'unsafe-inline' http: https: data:; img-src http: https: data:; font-src http: https: data:; form-action 'none';"));
   assert.ok(external.includes('<base href="https://example.com/app/a%22b">'));
   assert.equal(escapeHtmlAttr('&"<>'), '&amp;&quot;&lt;&gt;');
 

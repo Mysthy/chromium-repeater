@@ -89,3 +89,21 @@ test('RenderView shows unavailable body message when response body is absent', (
   assert.ok(html.includes('Тело этого ответа недоступно.'));
   assert.ok(!html.includes('<iframe'));
 });
+
+test('RenderView renders SVG via opaque-origin base64 data URI instead of blob URL', () => {
+  const html = renderMarkup(
+    'en',
+    makeRun({
+      response: {
+        status: 200,
+        statusText: 'OK',
+        headersSource: 'webRequest',
+        headers: [{ name: 'Content-Type', value: 'image/svg+xml' }],
+        bodyState: 'captured',
+        body: utf8Encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      },
+    }),
+  );
+  assert.ok(html.includes('src="data:image/svg+xml;base64,'));
+  assert.ok(!html.includes('blob:'));
+});
