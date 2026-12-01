@@ -820,3 +820,141 @@
     order: 5;
   }
 }
+
+/* Request raw / JWT bar & panel */
+.repeater-req-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 6px;
+}
+
+.jwt-panel {
+  flex: 1;
+  min-height: 220px;
+  margin: 0 12px;
+  padding: 12px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jwt-sources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.jwt-empty-note {
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.jwt-paste-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.jwt-paste-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.jwt-editors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 1080px) {
+  .jwt-editors {
+    grid-template-columns: 1fr;
+  }
+}
+
+.jwt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.jwt-textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 92px;
+  line-height: 1.45;
+  font-size: 11.5px;
+}
+
+.jwt-claims-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+
+.jwt-sign-grid {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.jwt-secret-field {
+  flex: 1;
+  min-width: 160px;
+}
+
+.jwt-preview {
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.jwt-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.jwt-preview-code {
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.jwt-part-header {
+  color: var(--danger-text);
+}
+
+.jwt-part-payload {
+  color: var(--purple);
+}
+
+.jwt-part-sig {
+  color: var(--header-key);
+}
+
+.jwt-inject-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}

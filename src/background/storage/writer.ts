@@ -65,7 +65,7 @@ export class StorageWriter {
     this.opts = {
       now: () => Date.now(),
       openDb,
-      flushIntervalMs: 250,
+      flushIntervalMs: 100,
       maxBatch: 200,
       retentionIntervalMs: 10 * 60 * 1000,
       maxPendingBodyBytes: 64 * 1024 * 1024,

@@ -22,13 +22,29 @@ export interface HistoryGridProps {
   loadingMore: boolean;
   onLoadMore: () => void;
   filterKey?: string;
+  freshIds?: ReadonlySet<string>;
+  followNewest?: boolean;
+  unseenNewCount?: number;
+  onJumpNewest?: () => void;
 }
 
 const ROW_HEIGHT = 27;
 const MAX_CONSECUTIVE_AUTO_LOADS = 3;
 
 export function HistoryGrid(props: HistoryGridProps) {
-  const { rows, selectedId, onSelect, hasMore, loadingMore, onLoadMore, filterKey = '' } = props;
+  const {
+    rows,
+    selectedId,
+    onSelect,
+    hasMore,
+    loadingMore,
+    onLoadMore,
+    filterKey = '',
+    freshIds,
+    followNewest = false,
+    unseenNewCount = 0,
+    onJumpNewest,
+  } = props;
   const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevRowsRef = useRef<readonly ExchangeSummary[]>(rows);
@@ -63,13 +79,20 @@ export function HistoryGrid(props: HistoryGridProps) {
 
     if (prevFilter !== filterKey) return;
     const scrollEl = scrollRef.current;
-    if (!scrollEl || scrollEl.scrollTop <= 0 || prevRows.length === 0 || rows.length === 0) {
+    if (!scrollEl || prevRows.length === 0 || rows.length === 0) {
       return;
     }
     // Fast path: head row did not change (no prepend at top).
     if (rows[0].id === prevRows[0].id) {
       return;
     }
+
+    if (followNewest) {
+      scrollEl.scrollTop = 0;
+      lastAutoLoadScrollTopRef.current = 0;
+      return;
+    }
+    if (scrollEl.scrollTop <= 0) return;
 
     const oldAnchorIdx = Math.min(prevRows.length - 1, Math.floor(scrollEl.scrollTop / ROW_HEIGHT));
     const anchorId = prevRows[oldAnchorIdx]?.id;
@@ -171,6 +194,20 @@ export function HistoryGrid(props: HistoryGridProps) {
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
       >
+        {unseenNewCount > 0 && onJumpNewest && (
+          <div className="grid-jump-newest-wrap">
+            <button
+              type="button"
+              className="btn btn-xs btn-primary grid-jump-newest"
+              onClick={() => {
+                if (scrollRef.current) scrollRef.current.scrollTop = 0;
+                onJumpNewest();
+              }}
+            >
+              {t('history.live.jumpNewest', { count: unseenNewCount })}
+            </button>
+          </div>
+        )}
         {rows.length === 0 ? (
           <div className="empty-state">
             {t('grid.empty')}
@@ -232,7 +269,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                   key={row.id}
                   role="row"
                   aria-selected={isSelected}
-                  className={`history-row ${virtualRow.index % 2 === 1 ? 'is-alt' : ''} ${isSelected ? 'is-selected' : ''} ${row.inScope ? '' : 'is-out-of-scope'}`}
+                  className={`history-row ${virtualRow.index % 2 === 1 ? 'is-alt' : ''} ${isSelected ? 'is-selected' : ''} ${row.inScope ? '' : 'is-out-of-scope'} ${freshIds?.has(row.id) ? 'is-fresh' : ''}`}
                   style={style}
                   onClick={() => onSelect(row.id)}
                 >

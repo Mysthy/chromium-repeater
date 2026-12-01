@@ -14,6 +14,7 @@ import { exportFilteredHistory, type ExportFormat } from './export';
 import { DEFAULT_HISTORY_FILTER, filterExchanges, type HistoryFilter } from './filter';
 import { FilterBar } from './FilterBar';
 import { HistoryGrid } from './HistoryGrid';
+import { LiveCaptureControl } from './LiveCaptureControl';
 import { RecordingsPanel } from './RecordingsPanel';
 import {
   applyCleared,
@@ -27,18 +28,21 @@ import {
 } from './store';
 
 const PAGE_LIMIT = 500;
-const PORT_BATCH_INTERVAL_MS = 100;
+const PORT_BATCH_INTERVAL_MS = 50;
 const SEARCH_MATCH_FLUSH_MS = 120;
 const SEARCH_WATCHDOG_MS = 8_000;
+const FRESH_HIGHLIGHT_MS = 1400;
+const VISIBILITY_RESYNC_THROTTLE_MS = 1500;
 
 export interface HistoryViewProps {
   settings: Settings;
+  captureTabs?: readonly TabCaptureState[];
   onCaptureStateChange?: (tabs: TabCaptureState[]) => void;
   onStorageChanged?: () => void;
 }
 
 export function HistoryView(props: HistoryViewProps) {
-  const { settings, onCaptureStateChange, onStorageChanged } = props;
+  const { settings, captureTabs, onCaptureStateChange, onStorageChanged } = props;
   const { t } = useI18n();
 
   const [storeState, setStoreState] = useState<HistoryStoreState>(() => createHistoryStoreState());
@@ -46,6 +50,16 @@ export function HistoryView(props: HistoryViewProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState(0);
+
+  const [streamStatus, setStreamStatus] = useState<'live' | 'reconnecting' | 'local'>(() =>
+    typeof chrome !== 'undefined' && Boolean(chrome.runtime?.connect) ? 'reconnecting' : 'local',
+  );
+  const [livePaused, setLivePaused] = useState(false);
+  const [pausedQueuedCount, setPausedQueuedCount] = useState(0);
+  const [followNewest, setFollowNewest] = useState(true);
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
+  const [unseenNewCount, setUnseenNewCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
 
   const [filter, setFilter] = useState<HistoryFilter>(DEFAULT_HISTORY_FILTER);
   const [searchText, setSearchText] = useState('');
@@ -82,6 +96,13 @@ export function HistoryView(props: HistoryViewProps) {
   const liveTouchedDuringResyncRef = useRef<Set<Set<string>>>(new Set());
 
   const pendingPortEventsRef = useRef<HistoryPortBatchEvent[]>([]);
+  const pausedPortEventsRef = useRef<HistoryPortBatchEvent[]>([]);
+  const livePausedRef = useRef(livePaused);
+  livePausedRef.current = livePaused;
+  const followNewestRef = useRef(followNewest);
+  followNewestRef.current = followNewest;
+  const freshTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const lastVisibilitySyncAtRef = useRef(0);
   const portFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const portFlushRafRef = useRef<number | null>(null);
   const lastPortFlushAtRef = useRef(0);
@@ -109,6 +130,8 @@ export function HistoryView(props: HistoryViewProps) {
         clearTimeout(exportStatusTimerRef.current);
         exportStatusTimerRef.current = null;
       }
+      for (const timer of freshTimersRef.current.values()) clearTimeout(timer);
+      freshTimersRef.current.clear();
       if (portFlushTimerRef.current !== null) {
         clearTimeout(portFlushTimerRef.current);
         portFlushTimerRef.current = null;
@@ -174,9 +197,11 @@ export function HistoryView(props: HistoryViewProps) {
     let selectedRemoved = false;
     let clearedSeen = false;
     let storageChanged = false;
+    const arrivedIds: string[] = [];
 
     for (const event of batch) {
       if (event.type === 'exchange') {
+        arrivedIds.push(event.summary.id);
         if (currentSelected && event.summary.id === currentSelected) {
           selectedUpdated = true;
           selectedRemoved = false;
@@ -203,12 +228,43 @@ export function HistoryView(props: HistoryViewProps) {
       return next;
     });
 
+    if (arrivedIds.length > 0) {
+      setFreshIds(prev => {
+        const next = new Set(prev);
+        for (const id of arrivedIds) next.add(id);
+        return next;
+      });
+      for (const id of arrivedIds) {
+        const prevTimer = freshTimersRef.current.get(id);
+        if (prevTimer) clearTimeout(prevTimer);
+        freshTimersRef.current.set(
+          id,
+          setTimeout(() => {
+            freshTimersRef.current.delete(id);
+            if (!mountedRef.current) return;
+            setFreshIds(prev => {
+              if (!prev.has(id)) return prev;
+              const next = new Set(prev);
+              next.delete(id);
+              return next;
+            });
+          }, FRESH_HIGHLIGHT_MS),
+        );
+      }
+      if (!followNewestRef.current) {
+        setUnseenNewCount(c => c + arrivedIds.length);
+      }
+    }
+
     if (selectedRemoved) {
       setSelectedId(null);
     } else if (selectedUpdated) {
       setSelectedVersion(v => v + 1);
     }
     if (clearedSeen) {
+      pausedPortEventsRef.current = [];
+      setPausedQueuedCount(0);
+      setUnseenNewCount(0);
       void refreshRecordings();
     }
     if (storageChanged) {
@@ -374,6 +430,12 @@ export function HistoryView(props: HistoryViewProps) {
 
   useEffect(() => {
     const disconnect = connectHistoryPort({
+      onConnect: () => {
+        if (mountedRef.current) setStreamStatus('live');
+      },
+      onDisconnect: () => {
+        if (mountedRef.current) setStreamStatus('reconnecting');
+      },
       onReconnect: () => {
         void resyncAfterReconnect();
       },
@@ -383,8 +445,13 @@ export function HistoryView(props: HistoryViewProps) {
             for (const set of liveTouchedDuringResyncRef.current) {
               set.add(msg.id);
             }
-            pendingPortEventsRef.current.push({ type: 'exchange', summary: msg.summary });
-            schedulePortFlush();
+            if (livePausedRef.current) {
+              pausedPortEventsRef.current.push({ type: 'exchange', summary: msg.summary });
+              setPausedQueuedCount(pausedPortEventsRef.current.length);
+            } else {
+              pendingPortEventsRef.current.push({ type: 'exchange', summary: msg.summary });
+              schedulePortFlush();
+            }
             break;
           case 'exchanges-removed':
             pendingPortEventsRef.current.push({ type: 'exchanges-removed', ids: msg.ids });
@@ -392,6 +459,8 @@ export function HistoryView(props: HistoryViewProps) {
             flushPendingPortEvents();
             break;
           case 'cleared':
+            pausedPortEventsRef.current = [];
+            setPausedQueuedCount(0);
             pendingPortEventsRef.current.push({ type: 'cleared' });
             flushPendingPortEvents();
             break;
@@ -406,6 +475,43 @@ export function HistoryView(props: HistoryViewProps) {
     });
     return disconnect;
   }, [flushPendingPortEvents, refreshRecordings, resyncAfterReconnect, schedulePortFlush]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastVisibilitySyncAtRef.current < VISIBILITY_RESYNC_THROTTLE_MS) return;
+      lastVisibilitySyncAtRef.current = now;
+      void resyncAfterReconnect();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [resyncAfterReconnect]);
+
+  const handleToggleLivePause = () => {
+    if (livePausedRef.current) {
+      setLivePaused(false);
+      if (pausedPortEventsRef.current.length > 0) {
+        pendingPortEventsRef.current.push(...pausedPortEventsRef.current);
+        pausedPortEventsRef.current = [];
+        setPausedQueuedCount(0);
+        flushPendingPortEvents();
+      }
+    } else {
+      setLivePaused(true);
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      await resyncAfterReconnect();
+    } finally {
+      if (mountedRef.current) setSyncing(false);
+    }
+  };
 
   const clearSearchTimers = useCallback(() => {
     if (searchFlushTimerRef.current !== null) {
@@ -712,6 +818,54 @@ export function HistoryView(props: HistoryViewProps) {
     <div className="history-view">
       <div className="history-toolbar">
         <div className="toolbar-group">
+          {streamStatus === 'local' ? (
+            <span className="status-pill status-pill-idle">
+              <span className="status-dot" />
+              <span>{t('history.live.local')}</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={`live-btn ${livePaused ? 'is-paused' : streamStatus === 'live' ? 'is-online' : 'is-reconnecting'}`}
+              title={
+                livePaused
+                  ? t('history.live.resumeTitle', { count: pausedQueuedCount })
+                  : t('history.live.pauseTitle')
+              }
+              onClick={handleToggleLivePause}
+            >
+              <span className="live-dot" />
+              <span>
+                {livePaused
+                  ? pausedQueuedCount > 0
+                    ? t('history.live.pausedQueued', { count: pausedQueuedCount })
+                    : t('history.live.paused')
+                  : streamStatus === 'live'
+                    ? t('history.live.online')
+                    : t('history.live.reconnecting')}
+              </span>
+            </button>
+          )}
+          <label className="checkbox-inline" title={t('history.live.followTitle')}>
+            <input
+              type="checkbox"
+              checked={followNewest}
+              onChange={e => {
+                setFollowNewest(e.target.checked);
+                if (e.target.checked) setUnseenNewCount(0);
+              }}
+            />
+            <span>{t('history.live.follow')}</span>
+          </label>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={syncing}
+            onClick={() => void handleManualSync()}
+          >
+            {t('history.live.refresh')}
+          </button>
+          <LiveCaptureControl captureTabs={captureTabs} onCaptureStateChange={onCaptureStateChange} />
           <span className="toolbar-count mono">
             {t('history.toolbar.rows', { filtered: filteredRows.length, total: summaries.length })}
             {loadingInitial ? t('history.toolbar.loading') : ''}
@@ -850,6 +1004,10 @@ export function HistoryView(props: HistoryViewProps) {
           loadingMore={loadingMore}
           onLoadMore={handleLoadMore}
           filterKey={filterKey}
+          freshIds={freshIds}
+          followNewest={followNewest}
+          unseenNewCount={unseenNewCount}
+          onJumpNewest={() => setUnseenNewCount(0)}
         />
         <ExchangeInspector selectedId={selectedId} selectedVersion={selectedVersion} />
       </div>

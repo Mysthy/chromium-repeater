@@ -3,6 +3,7 @@ import type { LanguageSetting } from '../../shared/settings';
 import { COMMON_EN, COMMON_RU } from './common';
 import { HISTORY_EN } from './history.en';
 import { HISTORY_RU } from './history.ru';
+import { JWT_EN, JWT_RU } from './jwt';
 import { interpolate, resolveLocale, type Locale } from './locale';
 import { REPEATER_EN } from './repeater.en';
 import { REPEATER_RU } from './repeater.ru';
@@ -16,12 +17,14 @@ export const MESSAGES = {
     ...SETTINGS_EN,
     ...HISTORY_EN,
     ...REPEATER_EN,
+    ...JWT_EN,
   },
   ru: {
     ...COMMON_RU,
     ...SETTINGS_RU,
     ...HISTORY_RU,
     ...REPEATER_RU,
+    ...JWT_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

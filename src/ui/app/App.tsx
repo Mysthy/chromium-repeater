@@ -166,6 +166,7 @@ function AppShell({
         <div className={view === 'history' ? 'view-slot is-visible' : 'view-slot is-hidden'}>
           <HistoryView
             settings={settings}
+            captureTabs={captureTabs}
             onCaptureStateChange={onCaptureTabsChange}
             onStorageChanged={handleStorageChanged}
           />

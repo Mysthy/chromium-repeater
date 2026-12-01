@@ -1509,3 +1509,106 @@ textarea:focus-visible {
   color: var(--text-dim);
   white-space: nowrap;
 }
+
+/* Live stream & direct capture controls */
+.live-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--specular);
+  transition: background var(--dur-fast) var(--ease-apple),
+    border-color var(--dur-fast) var(--ease-apple),
+    color var(--dur-fast) var(--ease-apple);
+}
+
+.live-btn:hover {
+  background: var(--bg-3);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.live-btn.is-online {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.live-btn.is-online .live-dot {
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--ok);
+}
+
+.live-btn.is-paused {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.live-btn.is-paused .live-dot {
+  background: var(--warn);
+}
+
+.live-btn.is-reconnecting {
+  border-color: var(--info-border);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.live-btn.is-reconnecting .live-dot {
+  background: var(--info);
+}
+
+.live-capture-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-capture-select {
+  max-width: 220px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.grid-jump-newest-wrap {
+  position: sticky;
+  top: 6px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  height: 0;
+}
+
+.grid-jump-newest {
+  pointer-events: auto;
+  box-shadow: var(--shadow-md);
+}
+
+.history-row.is-fresh {
+  animation: fresh-row-flash 1.4s var(--ease-apple) forwards;
+}
+
+@keyframes fresh-row-flash {
+  0% {
+    background: var(--accent-bg);
+  }
+  100% {
+    background: transparent;
+  }
+}

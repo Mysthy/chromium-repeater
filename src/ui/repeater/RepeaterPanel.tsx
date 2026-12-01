@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { findJwtsInRequest } from '../../core/jwt';
 import { deleteRepeaterTab, listRepeaterTabs, putRepeaterTab } from '../../shared/db';
 import type { RepeaterRun, RepeaterTab, RepeaterTarget } from '../../shared/model';
 import { SendIcon } from '../components/Icons';
@@ -6,6 +7,7 @@ import { useI18n } from '../i18n';
 import { localizeAnalysisExplanation, localizeLineEndings } from '../i18n/repeaterHelpers';
 import { sendMessage } from '../lib/runtime';
 import '../styles/repeater.css';
+import { JwtPanel } from './JwtPanel';
 import { LintPanel } from './LintPanel';
 import { PasteDialog, type CreateResult } from './PasteDialog';
 import { RenderView } from './RenderView';
@@ -96,6 +98,8 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: 'saved' });
   const [actionError, setActionError] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [reqView, setReqView] = useState<'raw' | 'jwt'>('raw');
+  const [editorRev, setEditorRev] = useState(0);
   const [phase, setPhase] = useState<SendPhase | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [denied, setDenied] = useState<string | null>(null);
@@ -128,6 +132,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const select = useCallback((id: string | null) => {
     activeIdRef.current = id;
     setActiveId(id);
+    setReqView('raw');
   }, []);
 
   /* ------------------------------------------------------------ persistence */
@@ -365,6 +370,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const hostAccess = pattern === null ? null : granted[pattern];
   const localizedEndings = localizeLineEndings(endings, t, locale);
   const localizedExplanation = analysis ? localizeAnalysisExplanation(analysis, locale) : '';
+  const jwtCount = useMemo(() => findJwtsInRequest(deferredRaw).length, [deferredRaw]);
 
   return (
     <section className="repeater" aria-label={t('repeater.aria')}>
@@ -472,13 +478,43 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                 {t('repeater.sendError', { error: sendError })}
               </div>
             )}
-            <RequestEditor
-              key={activeTab.id}
-              initialRaw={activeTab.raw}
-              label={t('repeater.editorLabel', { title: activeTab.title })}
-              onChange={raw => updateTab(activeTab.id, { raw })}
-              onSubmit={submit}
-            />
+            <div className="repeater-req-bar">
+              <div className="tab-strip" role="tablist" aria-label={t('repeater.req.aria')} onKeyDown={onTablistKeyDown}>
+                {(['raw', 'jwt'] as const).map(key => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={reqView === key}
+                    tabIndex={reqView === key ? 0 : -1}
+                    className={`tab-btn ${reqView === key ? 'is-active' : ''}`}
+                    onClick={() => setReqView(key)}
+                  >
+                    {key === 'jwt' && jwtCount > 0
+                      ? t('repeater.req.jwtCount', { count: jwtCount })
+                      : t(`repeater.req.${key}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {reqView === 'raw' ? (
+              <RequestEditor
+                key={`${activeTab.id}:${editorRev}`}
+                initialRaw={activeTab.raw}
+                label={t('repeater.editorLabel', { title: activeTab.title })}
+                onChange={raw => updateTab(activeTab.id, { raw })}
+                onSubmit={submit}
+              />
+            ) : (
+              <JwtPanel
+                key={activeTab.id}
+                raw={activeTab.raw}
+                onApplyRaw={nextRaw => {
+                  updateTab(activeTab.id, { raw: nextRaw });
+                  setEditorRev(v => v + 1);
+                }}
+              />
+            )}
             <LintPanel analysis={analysis} />
           </div>
 
