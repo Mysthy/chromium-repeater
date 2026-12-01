@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { deleteRepeaterTab, listRepeaterTabs, putRepeaterTab } from '../../shared/db';
 import type { RepeaterRun, RepeaterTab, RepeaterTarget } from '../../shared/model';
+import { SendIcon } from '../components/Icons';
 import { useI18n } from '../i18n';
 import { localizeAnalysisExplanation, localizeLineEndings } from '../i18n/repeaterHelpers';
 import { sendMessage } from '../lib/runtime';
@@ -422,11 +423,14 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                   title={t('repeater.send.title')}
                   onClick={onSendClick}
                 >
-                  {phase === 'asking'
-                    ? t('repeater.send.waiting')
-                    : phase === 'sending'
-                      ? t('repeater.send.sending')
-                      : t('repeater.send.label')}
+                  {phase === null && <SendIcon />}
+                  <span>
+                    {phase === 'asking'
+                      ? t('repeater.send.waiting')
+                      : phase === 'sending'
+                        ? t('repeater.send.sending')
+                        : t('repeater.send.label')}
+                  </span>
                 </button>
               </div>
             </div>

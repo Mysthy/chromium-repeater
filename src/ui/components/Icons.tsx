@@ -1,0 +1,127 @@
+import type { SVGProps } from 'react';
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+function IconFrame({ children, className = 'ui-icon', ...rest }: IconProps) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.55"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+      {...rest}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function BrandMark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" className="brand-mark">
+      <defs>
+        <linearGradient id="cr-brand-grad" x1="0" y1="0" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#FF7A45" />
+          <stop offset="1" stopColor="#D94B1C" />
+        </linearGradient>
+      </defs>
+      <rect x="0.75" y="0.75" width="18.5" height="18.5" rx="5.25" fill="url(#cr-brand-grad)" stroke="rgba(255,255,255,0.2)" />
+      <path
+        d="M5.5 7.2H11.2L9.4 5.2M14.5 12.8H8.8L10.6 14.8"
+        stroke="#FFFFFF"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M5.5 10H14.5" stroke="rgba(255,255,255,0.45)" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function HistoryIcon() {
+  return (
+    <IconFrame>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5v3.2l2.1 1.3" />
+    </IconFrame>
+  );
+}
+
+export function RepeaterIcon() {
+  return (
+    <IconFrame>
+      <path d="M3 5.5h8.8L9.6 3.3" />
+      <path d="M13 10.5H4.2l2.2 2.2" />
+    </IconFrame>
+  );
+}
+
+export function SettingsIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+      <circle cx="5.5" cy="4.5" r="1.3" fill="var(--bg-2)" />
+      <circle cx="10.5" cy="8" r="1.3" fill="var(--bg-2)" />
+      <circle cx="6.5" cy="11.5" r="1.3" fill="var(--bg-2)" />
+    </IconFrame>
+  );
+}
+
+export function SendIcon() {
+  return (
+    <IconFrame>
+      <path d="M14 2L7.2 8.8" />
+      <path d="M14 2L9.6 14l-2.4-5.2L2 6.4 14 2z" />
+    </IconFrame>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <IconFrame>
+      <path d="M8 3.2v9.6M3.2 8h9.6" />
+    </IconFrame>
+  );
+}
+
+export function PasteIcon() {
+  return (
+    <IconFrame>
+      <rect x="3.5" y="3.5" width="9" height="10.5" rx="1.6" />
+      <path d="M6 2.2h4" />
+      <path d="M6 7h4M6 9.8h3" />
+    </IconFrame>
+  );
+}
+
+export function SunIcon() {
+  return (
+    <IconFrame>
+      <circle cx="8" cy="8" r="2.75" />
+      <path d="M8 1.8v1.3M8 12.9v1.3M1.8 8h1.3M12.9 8h1.3M3.6 3.6l.9.9M11.5 11.5l.9.9M12.4 3.6l-.9.9M4.5 11.5l-.9.9" />
+    </IconFrame>
+  );
+}
+
+export function MoonIcon() {
+  return (
+    <IconFrame>
+      <path d="M13 9.7A5.2 5.2 0 0 1 6.3 3a5.2 5.2 0 1 0 6.7 6.7z" />
+    </IconFrame>
+  );
+}
+
+export function ExternalIcon() {
+  return (
+    <IconFrame>
+      <path d="M9.5 2.5h4v4M13.5 2.5L7.8 8.2" />
+      <path d="M12.5 9v3.2a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V4.8A1.3 1.3 0 0 1 3.8 3.5H7" />
+    </IconFrame>
+  );
+}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Scope } from '../../core/scope';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
+import { BrandMark, ExternalIcon } from '../components/Icons';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatDateTime } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
@@ -247,21 +249,26 @@ function PopupContent({
   return (
     <div className="popup-root">
       <header className="popup-header">
-        <div>
-          <h1 className="popup-title">Chromium Repeater</h1>
-          <div className="popup-subtitle">
-            {activeRecordingCount > 0
-              ? t('popup.subtitle.recording', {
-                  count: activeRecordingCount,
-                  tabsLabel: activeRecordingCount === 1 ? t('app.capture.tabSingular') : t('app.capture.tabPlural'),
-                })
-              : t('popup.subtitle.idle')}
+        <div className="popup-brand">
+          <BrandMark />
+          <div>
+            <h1 className="popup-title">Chromium Repeater</h1>
+            <div className="popup-subtitle">
+              {activeRecordingCount > 0
+                ? t('popup.subtitle.recording', {
+                    count: activeRecordingCount,
+                    tabsLabel: activeRecordingCount === 1 ? t('app.capture.tabSingular') : t('app.capture.tabPlural'),
+                  })
+                : t('popup.subtitle.idle')}
+            </div>
           </div>
         </div>
         <div className="popup-header-actions">
+          <ThemeToggle />
           <LanguageToggle />
           <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenHistory}>
-            {t('popup.openHistory')}
+            <span>{t('popup.openHistory')}</span>
+            <ExternalIcon />
           </button>
         </div>
       </header>

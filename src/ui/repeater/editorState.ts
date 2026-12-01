@@ -62,24 +62,30 @@ const httpHighlight = ViewPlugin.fromClass(
 export const editorTheme = EditorView.theme(
   {
     '&': { height: '100%', backgroundColor: 'var(--bg-0)', color: 'var(--text)', fontSize: '12px' },
-    '&.cm-focused': { outline: '1px solid var(--accent)' },
-    '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5', overflow: 'auto' },
-    '.cm-content': { caretColor: 'var(--accent)', padding: '6px 0' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55', overflow: 'auto' },
+    '.cm-content': { caretColor: 'var(--accent)', padding: '8px 0' },
     '.cm-cursor': { borderLeftColor: 'var(--accent)' },
-    '.cm-gutters': { backgroundColor: 'var(--bg-1)', color: 'var(--text-muted)', border: 'none' },
-    '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
+    '.cm-gutters': {
+      backgroundColor: 'var(--bg-1)',
+      color: 'var(--text-muted)',
+      borderRight: '1px solid var(--border)',
+      borderTop: 'none',
+      borderBottom: 'none',
+      borderLeft: 'none',
+    },
+    '.cm-activeLine': { backgroundColor: 'var(--cm-active-line)' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': {
-      backgroundColor: 'rgba(88,166,255,0.32) !important',
+      backgroundColor: 'var(--cm-selection) !important',
     },
     // A lone LF or CR inside a CRLF request is shown as a visible control picture.
-    '.cm-specialChar': { color: 'var(--danger)', fontWeight: '700' },
+    '.cm-specialChar': { color: 'var(--danger-text)', fontWeight: '700' },
     '.cm-http-method': { color: 'var(--accent)', fontWeight: '700' },
     '.cm-http-target': { color: 'var(--info)' },
     '.cm-http-version': { color: 'var(--text-muted)' },
-    '.cm-http-header-name': { color: 'var(--ok)' },
+    '.cm-http-header-name': { color: 'var(--header-key)' },
     '.cm-http-header-value': { color: 'var(--text)' },
   },
-  { dark: true },
 );
 
 /** Ctrl/Cmd+Enter that the OS repeats while the keys are held: it must not send again. */

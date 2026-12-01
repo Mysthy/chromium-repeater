@@ -232,7 +232,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                   key={row.id}
                   role="row"
                   aria-selected={isSelected}
-                  className={`history-row ${isSelected ? 'is-selected' : ''} ${row.inScope ? '' : 'is-out-of-scope'}`}
+                  className={`history-row ${virtualRow.index % 2 === 1 ? 'is-alt' : ''} ${isSelected ? 'is-selected' : ''} ${row.inScope ? '' : 'is-out-of-scope'}`}
                   style={style}
                   onClick={() => onSelect(row.id)}
                 >
@@ -241,8 +241,8 @@ export function HistoryGrid(props: HistoryGridProps) {
                     {formatTime(row.startedAt)}
                   </span>
                   <span className="col-tab mono">{row.tabId}</span>
-                  <span className={`col-method mono method-${row.method.toLowerCase()}`}>
-                    {row.method}
+                  <span className="col-method mono">
+                    <span className={`method-pill method-${row.method.toLowerCase()}`}>{row.method}</span>
                   </span>
                   <span className="col-host mono truncate" title={row.host}>
                     {row.host}

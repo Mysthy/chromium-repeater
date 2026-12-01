@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RepeaterTab } from '../../shared/model';
+import { PasteIcon, PlusIcon } from '../components/Icons';
 import { useI18n } from '../i18n';
 import { onTablistKeyDown } from './tablist';
 
@@ -131,8 +132,14 @@ export function TabsBar(props: TabsBarProps) {
           })}
         </div>
         <div className="repeater-tabs-actions">
-          <button type="button" className="btn btn-sm" onClick={onNew}>{t('repeater.newTab')}</button>
-          <button type="button" className="btn btn-sm" onClick={onPaste}>{t('repeater.pasteRaw')}</button>
+          <button type="button" className="btn btn-sm" onClick={onNew}>
+            <PlusIcon />
+            <span>{t('repeater.newTab')}</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onPaste}>
+            <PasteIcon />
+            <span>{t('repeater.pasteRaw')}</span>
+          </button>
           {active && (
             <>
               <button type="button" className="btn btn-sm" onClick={() => startRename(active)}>{t('repeater.tabs.rename')}</button>

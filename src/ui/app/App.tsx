@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
+import { BrandMark, HistoryIcon, RepeaterIcon, SettingsIcon } from '../components/Icons';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
 import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
@@ -102,15 +104,18 @@ function AppShell({
     <div className="app-shell">
       <header className="top-bar">
         <div className="top-bar-left">
-          <span className="brand-title">Chromium Repeater</span>
+          <div className="brand-lockup">
+            <BrandMark />
+            <span className="brand-title">Chromium Repeater</span>
+          </div>
           <nav className="top-nav" aria-label={t('app.nav.aria')}>
             {(
               [
-                ['history', t('app.nav.history')],
-                ['repeater', t('app.nav.repeater')],
-                ['settings', t('app.nav.settings')],
+                ['history', t('app.nav.history'), HistoryIcon],
+                ['repeater', t('app.nav.repeater'), RepeaterIcon],
+                ['settings', t('app.nav.settings'), SettingsIcon],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, Icon]) => (
               <button
                 key={key}
                 type="button"
@@ -118,7 +123,8 @@ function AppShell({
                 aria-current={view === key ? 'page' : undefined}
                 onClick={() => setView(key)}
               >
-                {label}
+                <Icon />
+                <span>{label}</span>
               </button>
             ))}
           </nav>
@@ -151,6 +157,7 @@ function AppShell({
             </span>
           </button>
 
+          <ThemeToggle />
           <LanguageToggle />
         </div>
       </header>

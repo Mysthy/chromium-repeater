@@ -1,25 +1,4 @@
-:root {
-  color-scheme: dark;
-  --bg-0: #111317;
-  --bg-1: #171a20;
-  --bg-2: #1e222a;
-  --bg-3: #262b36;
-  --border: #2e3440;
-  --border-strong: #3f4756;
-  --text: #e2e6ee;
-  --text-dim: #9aa3b2;
-  --text-muted: #6f7887;
-  --accent: #f0883e;
-  --accent-bg: rgba(240, 136, 62, 0.16);
-  --ok: #3fb950;
-  --ok-bg: rgba(63, 185, 80, 0.14);
-  --warn: #d29922;
-  --warn-bg: rgba(210, 153, 34, 0.16);
-  --danger: #f85149;
-  --danger-bg: rgba(248, 81, 73, 0.16);
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
-}
+@import './tokens.css';
 
 *,
 *::before,
@@ -31,12 +10,15 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 390px;
+  width: 424px;
   background: var(--bg-0);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 12.5px;
+  line-height: 1.45;
+  accent-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .mono {
@@ -53,8 +35,20 @@ body {
   white-space: nowrap;
 }
 
+.ui-icon {
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .popup-root {
-  padding: 10px 12px 12px;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -67,6 +61,24 @@ body {
   gap: 8px;
 }
 
+.popup-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.popup-brand > div {
+  min-width: 0;
+}
+
+.brand-mark {
+  display: block;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-sm);
+  border-radius: 5px;
+}
+
 .popup-header-actions {
   display: flex;
   align-items: center;
@@ -77,10 +89,11 @@ body {
 .lang-toggle {
   display: inline-flex;
   align-items: center;
+  padding: 2px;
+  gap: 2px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--bg-2);
+  border-radius: 8px;
+  background: var(--surface-well);
 }
 
 .lang-toggle-btn {
@@ -88,26 +101,58 @@ body {
   background: transparent;
   color: var(--text-dim);
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   padding: 3px 6px;
+  border-radius: 6px;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-apple),
+    color var(--dur-fast) var(--ease-apple);
 }
 
 .lang-toggle-btn:hover {
   color: var(--text);
-  background: var(--bg-3);
+  background: var(--row-hover);
 }
 
 .lang-toggle-btn.is-active {
+  color: var(--accent-text);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-sm), var(--specular);
+}
+
+.icon-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: var(--specular);
+  transition: background var(--dur-fast) var(--ease-apple),
+    color var(--dur-fast) var(--ease-apple),
+    border-color var(--dur-fast) var(--ease-apple);
+}
+
+.icon-toggle-btn:hover {
+  background: var(--bg-3);
   color: var(--accent);
-  background: var(--accent-bg);
+  border-color: var(--border-strong);
 }
 
 .popup-title {
   margin: 0;
-  font-size: 14px;
-  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .popup-subtitle {
@@ -118,11 +163,12 @@ body {
 .popup-card {
   background: var(--bg-1);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
+  border-radius: var(--radius-lg);
+  padding: 11px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-shadow: var(--shadow-sm), var(--specular);
 }
 
 .popup-tab-meta {
@@ -133,8 +179,9 @@ body {
 
 .popup-label {
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
 }
 
@@ -144,8 +191,9 @@ body {
 }
 
 .popup-meta-line {
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .popup-actions {
@@ -158,32 +206,32 @@ body {
   margin: 0;
   font-size: 11px;
   color: var(--text-dim);
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .popup-banner {
-  padding: 6px 8px;
-  border-radius: 4px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   border: 1px solid var(--border);
 }
 
 .popup-banner-warn {
   background: var(--warn-bg);
-  color: #f2cc60;
-  border-color: rgba(210, 153, 34, 0.45);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
 }
 
 .popup-banner-error {
   background: var(--danger-bg);
-  color: #ff9492;
-  border-color: rgba(248, 81, 73, 0.45);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 .popup-banner-ok {
   background: var(--ok-bg);
-  color: #7ee787;
-  border-color: rgba(63, 185, 80, 0.4);
+  color: var(--ok-text);
+  border-color: var(--ok-border);
 }
 
 .popup-scope-bar {
@@ -209,75 +257,98 @@ body {
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   background: var(--bg-2);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  padding: 5px 9px;
   font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: var(--specular), var(--shadow-sm);
+  transition: background var(--dur-fast) var(--ease-apple),
+    border-color var(--dur-fast) var(--ease-apple),
+    transform var(--dur-fast) var(--ease-apple);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--bg-3);
 }
 
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn-sm {
-  padding: 3px 8px;
+  padding: 4px 9px;
+  border-radius: 6px;
 }
 
 .btn-xs {
-  padding: 1px 6px;
+  padding: 2px 6px;
   font-size: 10px;
+  border-radius: var(--radius-xs);
 }
 
 .btn-primary {
-  background: var(--accent-bg);
-  color: var(--accent);
-  border-color: rgba(240, 136, 62, 0.55);
+  background: linear-gradient(180deg, var(--accent-solid-top), var(--accent-solid-bottom));
+  color: var(--accent-on-solid);
+  border-color: var(--accent-active);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), var(--shadow-sm);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: rgba(240, 136, 62, 0.28);
+  background: linear-gradient(180deg, var(--accent-hover), var(--accent));
+  border-color: var(--accent);
 }
 
 .btn-danger {
   background: var(--danger-bg);
-  color: var(--danger);
-  border-color: rgba(248, 81, 73, 0.55);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 .btn-danger-outline {
-  color: var(--danger);
-  border-color: rgba(248, 81, 73, 0.35);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 .input {
   background: var(--bg-0);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 11px;
+  border-radius: var(--radius-sm);
+  padding: 4px 7px;
+  font-size: 11.5px;
   outline: none;
+  transition: border-color var(--dur-fast) var(--ease-apple),
+    box-shadow var(--dur-fast) var(--ease-apple);
 }
 
 .input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 500;
   border: 1px solid var(--border);
 }
 
@@ -288,8 +359,8 @@ body {
 
 .badge-danger {
   background: var(--danger-bg);
-  color: var(--danger);
-  border-color: rgba(248, 81, 73, 0.45);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 /* Compact ScopeEditor inside Popup */
@@ -314,14 +385,15 @@ body {
 .scope-section-title {
   margin: 0;
   font-size: 11px;
+  font-weight: 600;
 }
 
 .scope-empty {
-  font-size: 10px;
-  padding: 4px 6px;
+  font-size: 10.5px;
+  padding: 5px 8px;
   background: var(--bg-0);
-  border: 1px dashed var(--border);
-  border-radius: 4px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-xs);
 }
 
 .scope-rules-list {
@@ -349,7 +421,7 @@ body {
 
 .field-error {
   font-size: 10px;
-  color: #ff9492;
+  color: var(--danger-text);
 }
 
 .scope-proto {

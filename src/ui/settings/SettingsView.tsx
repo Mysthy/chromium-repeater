@@ -231,7 +231,7 @@ export function SettingsView(props: SettingsViewProps) {
             </select>
           </label>
         </div>
-        <p className="muted" style={{ marginTop: 8 }}>{t('settings.lang.hint')}</p>
+        <p className="muted settings-hint">{t('settings.lang.hint')}</p>
       </section>
 
       <section className="settings-card">
