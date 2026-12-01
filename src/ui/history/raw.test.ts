@@ -6,6 +6,7 @@ import type { BodyState } from '../../shared/model';
 import { exchange } from '../../test/exchange';
 import {
   bodyStateBadge,
+  buildRepeaterRequest,
   buildRepeaterRequestRaw,
   buildRepeaterTarget,
   buildRepeaterTitle,
@@ -156,5 +157,176 @@ describe('raw HTTP formatting', () => {
     }
     assert.ok(explainBodyState({ state: 'unavailable-redirect' }).includes('3xx'));
     assert.ok(explainBodyState({ state: 'unavailable-webrequest' }).includes('webRequest'));
+  });
+
+  test('buildRepeaterRequest removes Content-Length and adds a visible note for uncaptured and binary bodies', () => {
+    // 1. Uncaptured body (skipped-too-large) with Content-Length header
+    const skippedEx = exchange({
+      method: 'POST',
+      url: 'https://api.example.test/upload',
+      requestHeaders: [
+        { name: 'Host', value: 'api.example.test' },
+        { name: 'Content-Type', value: 'application/json' },
+        { name: 'Content-Length', value: '7340032' },
+      ],
+      requestBody: { state: 'skipped-too-large', size: 7_340_032 },
+    });
+    const skippedBuilt = buildRepeaterRequest(skippedEx, undefined);
+    assert.equal(skippedBuilt.bodyOmitted, true);
+    assert.equal(skippedBuilt.contentLengthAdjusted, true);
+    assert.ok(skippedBuilt.note && skippedBuilt.note.includes('not captured'));
+    assert.ok(!/content-length/i.test(skippedBuilt.raw));
+    const skippedParsed = parseRequest(skippedBuilt.raw);
+    assert.equal(skippedParsed.ok, true);
+    if (skippedParsed.ok) {
+      assert.deepEqual(skippedParsed.warnings, []);
+    }
+
+    // 2. Binary body with Content-Length header
+    const binary = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x00, 0xff);
+    const binEx = exchange({
+      method: 'PUT',
+      url: 'https://api.example.test/avatar.png',
+      requestHeaders: [
+        { name: 'Host', value: 'api.example.test' },
+        { name: 'Content-Type', value: 'image/png' },
+        { name: 'Content-Length', value: '6' },
+      ],
+      requestBody: { state: 'captured', size: 6 },
+    });
+    const binBuilt = buildRepeaterRequest(binEx, binary);
+    assert.equal(binBuilt.bodyOmitted, true);
+    assert.equal(binBuilt.contentLengthAdjusted, true);
+    assert.ok(binBuilt.note && binBuilt.note.includes('Binary'));
+    assert.ok(!/content-length/i.test(binBuilt.raw));
+    const binParsed = parseRequest(binBuilt.raw);
+    assert.equal(binParsed.ok, true);
+    if (binParsed.ok) {
+      assert.deepEqual(binParsed.warnings, []);
+      assert.equal(binParsed.value.body.byteLength, 0);
+    }
+
+    // 3. Truncated text body -> updates Content-Length to captured UTF-8 byte length + note
+    const truncEx = exchange({
+      method: 'POST',
+      url: 'https://api.example.test/log',
+      requestHeaders: [
+        { name: 'Host', value: 'api.example.test' },
+        { name: 'Content-Length', value: '50000' },
+      ],
+      requestBody: { state: 'captured', size: 5, truncated: true },
+    });
+    const truncBuilt = buildRepeaterRequest(truncEx, utf8Encode('hello'));
+    assert.equal(truncBuilt.bodyOmitted, false);
+    assert.equal(truncBuilt.contentLengthAdjusted, true);
+    assert.ok(truncBuilt.note && truncBuilt.note.includes('truncated'));
+    assert.ok(truncBuilt.raw.includes('Content-Length: 5'));
+    const truncParsed = parseRequest(truncBuilt.raw);
+    assert.equal(truncParsed.ok, true);
+    if (truncParsed.ok) {
+      assert.deepEqual(truncParsed.warnings, []);
+      assert.deepEqual(truncParsed.value.body, utf8Encode('hello'));
+    }
+
+    // 4. Full captured text body with mismatched Content-Length -> updates Content-Length to exact byte length
+    const mismatchEx = exchange({
+      method: 'POST',
+      url: 'https://api.example.test/utf8',
+      requestHeaders: [
+        { name: 'Host', value: 'api.example.test' },
+        { name: 'Content-Length', value: '999' },
+      ],
+      requestBody: { state: 'captured', size: 12 },
+    });
+    const utf8Body = utf8Encode('привет'); // 12 UTF-8 bytes
+    const mismatchBuilt = buildRepeaterRequest(mismatchEx, utf8Body);
+    assert.equal(mismatchBuilt.contentLengthAdjusted, true);
+    assert.ok(mismatchBuilt.raw.includes('Content-Length: 12'));
+    const mismatchParsed = parseRequest(mismatchBuilt.raw);
+    assert.equal(mismatchParsed.ok, true);
+    if (mismatchParsed.ok) {
+      assert.deepEqual(mismatchParsed.warnings, []);
+    }
+
+    // 5. Full captured text body with matching Content-Length -> untouched, no note
+    const okEx = exchange({
+      method: 'POST',
+      url: 'https://api.example.test/ok',
+      requestHeaders: [
+        { name: 'Host', value: 'api.example.test' },
+        { name: 'Content-Length', value: '7' },
+      ],
+      requestBody: { state: 'captured', size: 7 },
+    });
+    const okBuilt = buildRepeaterRequest(okEx, utf8Encode('{"a":1}'));
+    assert.equal(okBuilt.bodyOmitted, false);
+    assert.equal(okBuilt.contentLengthAdjusted, false);
+    assert.equal(okBuilt.note, undefined);
+    assert.ok(okBuilt.raw.includes('Content-Length: 7'));
+
+    // 6. Uncaptured body in buildRequestRaw / buildResponseRaw includes visible note
+    const rawView = buildRequestRaw(skippedEx, undefined);
+    assert.ok(rawView.includes('<body not captured:'));
+  });
+
+  test('buildRepeaterTarget rejects invalid URLs and non-http(s) schemes instead of falling back to https://localhost', () => {
+    assert.throws(() => buildRepeaterTarget(''), /empty/i);
+    assert.throws(() => buildRepeaterTarget('not a valid url'), /invalid/i);
+    assert.throws(() => buildRepeaterTarget('chrome://settings'), /protocol/i);
+    assert.throws(() => buildRepeaterTarget('file:///etc/passwd'), /protocol/i);
+    assert.throws(() => buildRepeaterTarget('javascript:alert(1)'), /protocol/i);
+    assert.throws(() => buildRepeaterTarget('ftp://example.test/file'), /protocol/i);
+
+    assert.deepEqual(buildRepeaterTarget('http://example.test/path'), {
+      scheme: 'http',
+      host: 'example.test',
+    });
+    assert.deepEqual(buildRepeaterTarget('https://[::1]:8443/v1'), {
+      scheme: 'https',
+      host: '[::1]',
+      port: 8443,
+    });
+  });
+
+  test('splits newline-joined Set-Cookie headers into separate lines with per-line masking and reveal', () => {
+    const ex = exchange({
+      status: 200,
+      statusText: 'OK',
+      responseHeaders: [
+        { name: 'Set-Cookie', value: 'sid=secret-1; Path=/; HttpOnly\ncsrf=secret-2; SameSite=Lax\r\npref=dark' },
+        { name: 'Content-Type', value: 'text/plain' },
+      ],
+    });
+
+    const unmasked = buildResponseRaw(ex, utf8Encode('ok'));
+    assert.equal(
+      unmasked,
+      [
+        'HTTP/1.1 200 OK',
+        'Set-Cookie: sid=secret-1; Path=/; HttpOnly',
+        'Set-Cookie: csrf=secret-2; SameSite=Lax',
+        'Set-Cookie: pref=dark',
+        'Content-Type: text/plain',
+        '',
+        'ok',
+      ].join('\r\n'),
+    );
+
+    const masked = buildResponseRaw(ex, utf8Encode('ok'), { redactSecrets: true });
+    assert.ok(masked.includes('Set-Cookie: sid=[REDACTED]; Path=/; HttpOnly\r\n'));
+    assert.ok(masked.includes('Set-Cookie: csrf=[REDACTED]; SameSite=Lax\r\n'));
+    assert.ok(masked.includes('Set-Cookie: pref=[REDACTED]\r\n'));
+    assert.ok(!masked.includes('secret-1'));
+    assert.ok(!masked.includes('secret-2'));
+
+    const fields = collectSensitiveHeaders(ex.responseHeaders ?? [], 'response');
+    assert.equal(fields.length, 3);
+    const revealedSecond = buildResponseRaw(ex, utf8Encode('ok'), {
+      redactSecrets: true,
+      revealedKeys: new Set([fields[1].key]),
+    });
+    assert.ok(revealedSecond.includes('Set-Cookie: sid=[REDACTED]; Path=/; HttpOnly\r\n'));
+    assert.ok(revealedSecond.includes('Set-Cookie: csrf=secret-2; SameSite=Lax\r\n'));
+    assert.ok(revealedSecond.includes('Set-Cookie: pref=[REDACTED]\r\n'));
   });
 });

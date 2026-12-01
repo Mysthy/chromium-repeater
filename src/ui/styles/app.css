@@ -1180,11 +1180,27 @@ body,
   gap: 6px;
 }
 
+.scope-rule-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .scope-rule-row {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.input-invalid {
+  border-color: var(--danger);
+}
+
+.field-error {
+  font-size: 11px;
+  color: #ff9492;
+  padding-left: 22px;
 }
 
 .scope-proto {

@@ -1,6 +1,8 @@
-import { isProbablyText, utf8Decode } from '../../core/bytes';
+import { isProbablyText, utf8Decode, utf8Encode } from '../../core/bytes';
 import { DEFAULT_REDACTION, redactHeaders, type RedactionPolicy } from '../../core/export/redact';
+import { getHeaders, removeHeader, setHeader } from '../../core/http/headers';
 import type { Header } from '../../core/http/types';
+import { isValidTargetHost } from '../../shared/messages';
 import type { BodyInfo, BodyState, Exchange, ExchangeFlag, RepeaterTarget } from '../../shared/model';
 import { formatBytes } from '../lib/format';
 
@@ -17,6 +19,29 @@ export interface RawFormatOptions {
   revealedKeys?: ReadonlySet<string>;
   keyPrefix?: 'request' | 'response';
   policy?: RedactionPolicy;
+}
+
+export interface RepeaterRequestBuildResult {
+  raw: string;
+  note?: string;
+  bodyOmitted: boolean;
+  contentLengthAdjusted: boolean;
+}
+
+export function expandMultilineSetCookieHeaders(headers: readonly Header[]): Header[] {
+  const out: Header[] = [];
+  for (const header of headers) {
+    if (header.name.toLowerCase() === 'set-cookie' && /[\r\n]/.test(header.value)) {
+      const parts = header.value.split(/\r?\n/);
+      for (const part of parts) {
+        if (part.length === 0) continue;
+        out.push({ name: header.name, value: part });
+      }
+    } else {
+      out.push(header);
+    }
+  }
+  return out;
 }
 
 export function secretFieldKey(prefix: 'request' | 'response', index: number): string {
@@ -44,9 +69,10 @@ export function collectSensitiveHeaders(
   prefix: 'request' | 'response',
   policy: RedactionPolicy = DEFAULT_REDACTION,
 ): SecretFieldInfo[] {
+  const expanded = expandMultilineSetCookieHeaders(headers);
   const fields: SecretFieldInfo[] = [];
-  for (let index = 0; index < headers.length; index++) {
-    const header = headers[index];
+  for (let index = 0; index < expanded.length; index++) {
+    const header = expanded[index];
     const { sensitive, displayValue } = maskHeaderForDisplay(header, policy);
     if (sensitive) {
       fields.push({
@@ -62,11 +88,12 @@ export function collectSensitiveHeaders(
 }
 
 function formatHeadersForDisplay(headers: readonly Header[], opts: RawFormatOptions = {}): Header[] {
-  if (!opts.redactSecrets) return headers.slice();
+  const expanded = expandMultilineSetCookieHeaders(headers);
+  if (!opts.redactSecrets) return expanded;
   const prefix = opts.keyPrefix ?? 'request';
   const policy = opts.policy ?? DEFAULT_REDACTION;
   const revealed = opts.revealedKeys;
-  return headers.map((header, index) => {
+  return expanded.map((header, index) => {
     const key = secretFieldKey(prefix, index);
     if (revealed?.has(key)) return header;
     const { sensitive, displayValue } = maskHeaderForDisplay(header, policy);
@@ -93,10 +120,15 @@ function requestTargetFromUrl(rawUrl: string): string {
   }
 }
 
-export function formatBodyForRaw(body: Uint8Array | undefined): string {
-  if (!body || body.byteLength === 0) return '';
-  if (isProbablyText(body)) return utf8Decode(body);
-  return `<binary ${body.byteLength} bytes>`;
+export function formatBodyForRaw(body: Uint8Array | undefined, bodyInfo?: BodyInfo): string {
+  if (body && body.byteLength > 0) {
+    if (isProbablyText(body)) return utf8Decode(body);
+    return `<binary ${body.byteLength} bytes>`;
+  }
+  if (bodyInfo && bodyInfo.state !== 'none' && bodyInfo.state !== 'captured') {
+    return `<body not captured: ${explainBodyState(bodyInfo)}>`;
+  }
+  return '';
 }
 
 export function buildRequestRaw(
@@ -112,7 +144,7 @@ export function buildRequestRaw(
     `${method} ${target} ${version}`,
     ...headers.map(h => `${h.name}: ${h.value}`),
     '',
-    formatBodyForRaw(body),
+    formatBodyForRaw(body, exchange.requestBody),
   ];
   return lines.join('\r\n');
 }
@@ -134,12 +166,14 @@ export function buildResponseRaw(
     statusLine,
     ...headers.map(h => `${h.name}: ${h.value}`),
     '',
-    formatBodyForRaw(body),
+    formatBodyForRaw(body, exchange.responseBody),
   ];
   return lines.join('\r\n');
 }
 
-export function buildRepeaterRequestRaw(exchange: Exchange, body?: Uint8Array): string {
+const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function buildRepeaterRequest(exchange: Exchange, body?: Uint8Array): RepeaterRequestBuildResult {
   const method = exchange.method || 'GET';
   const target = requestTargetFromUrl(exchange.url);
   let hostHeader: string | undefined;
@@ -152,31 +186,132 @@ export function buildRepeaterRequestRaw(exchange: Exchange, body?: Uint8Array): 
   // Strip HTTP/2 pseudo-headers so parseRequest in core accepts the request cleanly.
   const filteredHeaders = exchange.requestHeaders.filter(h => !h.name.startsWith(':'));
   const hasHost = filteredHeaders.some(h => h.name.toLowerCase() === 'host');
-  const headers = !hasHost && hostHeader
+  let headers: Header[] = !hasHost && hostHeader
     ? [{ name: 'Host', value: hostHeader }, ...filteredHeaders]
-    : filteredHeaders;
+    : filteredHeaders.slice();
 
-  const bodyText = body && body.byteLength > 0 && isProbablyText(body) ? utf8Decode(body) : '';
+  const contentLengths = getHeaders(headers, 'content-length');
+  const hasContentLength = contentLengths.length > 0;
+  const hasNonZeroContentLength = contentLengths.some(val => {
+    const trimmed = val.trim();
+    return !/^\d+$/.test(trimmed) || Number(trimmed) > 0;
+  });
+  const hasTransferEncoding = getHeaders(headers, 'transfer-encoding').length > 0;
+
+  let bodyText = '';
+  let note: string | undefined;
+  let bodyOmitted = false;
+  let contentLengthAdjusted = false;
+
+  if (body && body.byteLength > 0) {
+    if (isProbablyText(body)) {
+      bodyText = utf8Decode(body);
+      const actualByteLen = utf8Encode(bodyText).byteLength;
+      const clMatches = contentLengths.length === 1
+        && /^\d+$/.test(contentLengths[0].trim())
+        && Number(contentLengths[0].trim()) === actualByteLen;
+
+      if (exchange.requestBody.truncated) {
+        if (hasContentLength && !clMatches) {
+          headers = setHeader(headers, 'Content-Length', String(actualByteLen));
+          contentLengthAdjusted = true;
+          note = `Request body was truncated during capture; Content-Length was updated to ${actualByteLen} bytes.`;
+        } else {
+          note = `Request body was truncated during capture (${formatBytes(actualByteLen)} available).`;
+        }
+      } else if (hasContentLength && !clMatches) {
+        headers = setHeader(headers, 'Content-Length', String(actualByteLen));
+        contentLengthAdjusted = true;
+        note = `Content-Length was updated to match the ${actualByteLen}-byte captured body.`;
+      }
+    } else {
+      // Binary body cannot be represented safely in the UTF-8 raw text editor.
+      bodyOmitted = true;
+      if (hasContentLength) {
+        headers = removeHeader(headers, 'content-length');
+        contentLengthAdjusted = true;
+      }
+      note = hasContentLength
+        ? `Binary request body (${body.byteLength} bytes) was omitted and Content-Length was removed.`
+        : `Binary request body (${body.byteLength} bytes) cannot be edited as text and was omitted.`;
+    }
+  } else {
+    const bodyState = exchange.requestBody.state;
+    const expectsBodyFromState = bodyState !== 'none' && (
+      bodyState !== 'captured'
+        ? (
+          bodyState !== 'unavailable-webrequest'
+          || hasNonZeroContentLength
+          || hasTransferEncoding
+          || (exchange.requestBody.size ?? 0) > 0
+          || !BODYLESS_METHODS.has(method.toUpperCase())
+        )
+        : (exchange.requestBody.size ?? 0) > 0
+    );
+
+    if (expectsBodyFromState || hasNonZeroContentLength) {
+      bodyOmitted = true;
+      if (hasContentLength) {
+        headers = removeHeader(headers, 'content-length');
+        contentLengthAdjusted = true;
+      }
+      if (bodyState !== 'none' && bodyState !== 'captured') {
+        const reason = explainBodyState(exchange.requestBody);
+        note = hasContentLength
+          ? `Original request body was not captured (${reason}); body was omitted and Content-Length was removed.`
+          : `Original request body was not captured (${reason}); request body is empty.`;
+      } else {
+        note = hasContentLength
+          ? 'Original request body bytes were unavailable; Content-Length was removed.'
+          : 'Original request body bytes were unavailable; request body is empty.';
+      }
+    }
+  }
+
   const lines = [
     `${method} ${target} HTTP/1.1`,
     ...headers.map(h => `${h.name}: ${h.value}`),
     '',
     bodyText,
   ];
-  return lines.join('\r\n');
+  return {
+    raw: lines.join('\r\n'),
+    note,
+    bodyOmitted,
+    contentLengthAdjusted,
+  };
+}
+
+export function buildRepeaterRequestRaw(exchange: Exchange, body?: Uint8Array): string {
+  return buildRepeaterRequest(exchange, body).raw;
 }
 
 export function buildRepeaterTarget(rawUrl: string): RepeaterTarget {
-  try {
-    const parsed = new URL(rawUrl);
-    const scheme = parsed.protocol === 'http:' ? 'http' : 'https';
-    const port = parsed.port ? Number(parsed.port) : undefined;
-    return port !== undefined && Number.isInteger(port) && port >= 1 && port <= 65535
-      ? { scheme, host: parsed.hostname, port }
-      : { scheme, host: parsed.hostname };
-  } catch {
-    return { scheme: 'https', host: 'localhost' };
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Cannot send to Repeater: exchange URL is empty.');
   }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Cannot send to Repeater: invalid exchange URL "${trimmed}".`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Cannot send to Repeater: unsupported URL protocol "${parsed.protocol}".`);
+  }
+  const scheme: 'http' | 'https' = parsed.protocol === 'http:' ? 'http' : 'https';
+  if (!isValidTargetHost(parsed.hostname)) {
+    throw new Error(`Cannot send to Repeater: invalid target host "${parsed.hostname || '(empty)'}".`);
+  }
+  if (parsed.port) {
+    const port = Number(parsed.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Cannot send to Repeater: invalid target port "${parsed.port}".`);
+    }
+    return { scheme, host: parsed.hostname, port };
+  }
+  return { scheme, host: parsed.hostname };
 }
 
 export function buildRepeaterTitle(exchange: Exchange): string {

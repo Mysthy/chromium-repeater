@@ -1,15 +1,18 @@
 import { exportHar, type ExportEntry } from '../../core/export/har';
 import { exportJson } from '../../core/export/json';
-import { openDb } from '../../shared/db';
+import { openDb, type Database } from '../../shared/db';
 
 export type ExportFormat = 'har' | 'json';
+
+export const EXPORT_BLOB_FOLD_BYTES = 8 * 1024 * 1024;
 
 export async function* streamEntriesFromDb(
   ids: readonly string[],
   includeBodies: boolean,
   onStep?: (done: number, total: number) => void,
+  providedDb?: Database,
 ): AsyncGenerator<ExportEntry> {
-  const db = await openDb();
+  const db = providedDb ?? await openDb();
   const total = ids.length;
   try {
     for (let i = 0; i < total; i++) {
@@ -30,7 +33,9 @@ export async function* streamEntriesFromDb(
       onStep?.(i + 1, total);
     }
   } finally {
-    db.close();
+    if (!providedDb) {
+      db.close();
+    }
   }
 }
 
@@ -49,31 +54,72 @@ function buildExportFilename(format: ExportFormat): string {
   return `chromium-repeater-${stamp}.${format}`;
 }
 
-export async function exportFilteredHistory(options: {
+export interface BuildExportBlobOptions {
   format: ExportFormat;
   ids: readonly string[];
-  redact: boolean;
-  includeBodies: boolean;
+  redact?: boolean;
+  includeBodies?: boolean;
   onProgress?: (done: number, total: number) => void;
-}): Promise<number> {
-  const { format, ids, redact, includeBodies, onProgress } = options;
-  const entries = streamEntriesFromDb(ids, includeBodies, onProgress);
+  db?: Database;
+  foldThresholdBytes?: number;
+}
+
+export async function buildExportBlob(options: BuildExportBlobOptions): Promise<Blob> {
+  const {
+    format,
+    ids,
+    redact = true,
+    includeBodies = false,
+    onProgress,
+    db,
+    foldThresholdBytes = EXPORT_BLOB_FOLD_BYTES,
+  } = options;
+  const threshold = Math.max(1, Math.trunc(foldThresholdBytes));
+  const entries = streamEntriesFromDb(ids, includeBodies, onProgress, db);
   const exportOpts = {
     redact,
     includeBodies,
     creator: { name: 'Chromium Repeater', version: extensionVersion() },
   };
   const generator = format === 'har' ? exportHar(entries, exportOpts) : exportJson(entries, exportOpts);
-  const chunks: string[] = [];
+
+  const blobParts: Blob[] = [];
+  let pending: string[] = [];
+  let pendingChars = 0;
+
+  const foldPending = () => {
+    if (pending.length === 0) return;
+    blobParts.push(new Blob(pending));
+    pending = [];
+    pendingChars = 0;
+  };
+
   for await (const chunk of generator) {
-    chunks.push(chunk);
+    pending.push(chunk);
+    pendingChars += chunk.length;
+    if (pendingChars >= threshold) {
+      foldPending();
+    }
   }
-  const blob = new Blob(chunks, { type: 'application/json;charset=utf-8' });
+  foldPending();
+
+  return new Blob(blobParts, { type: 'application/json;charset=utf-8' });
+}
+
+export async function exportFilteredHistory(options: {
+  format: ExportFormat;
+  ids: readonly string[];
+  redact?: boolean;
+  includeBodies?: boolean;
+  onProgress?: (done: number, total: number) => void;
+  db?: Database;
+}): Promise<number> {
+  const blob = await buildExportBlob(options);
   const objectUrl = URL.createObjectURL(blob);
   try {
     const link = document.createElement('a');
     link.href = objectUrl;
-    link.download = buildExportFilename(format);
+    link.download = buildExportFilename(options.format);
     document.body.appendChild(link);
     link.click();
     link.remove();

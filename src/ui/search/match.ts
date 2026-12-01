@@ -28,12 +28,19 @@ export interface MatchBytesResult {
   canceled: boolean;
 }
 
+export const MAX_SEARCH_PATTERN_LENGTH = 500;
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
 const DEFAULT_REGEX_OVERLAP_CHARS = 256;
 
 export function compileMatcher(query: SearchQuery): CompileMatcherResult {
   if (!query.pattern) {
     return { ok: false, error: 'Search pattern is empty.' };
+  }
+  if (query.pattern.length > MAX_SEARCH_PATTERN_LENGTH) {
+    return {
+      ok: false,
+      error: `Search pattern is too long (max ${MAX_SEARCH_PATTERN_LENGTH} characters).`,
+    };
   }
   const caseSensitive = Boolean(query.caseSensitive);
   if (query.regex) {

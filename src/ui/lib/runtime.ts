@@ -29,26 +29,72 @@ export async function sendMessage<K extends keyof RequestMap>(
   }
 }
 
+export const DEFAULT_RECONNECT_BASE_MS = 400;
+export const DEFAULT_RECONNECT_MAX_MS = 10_000;
+export const DEFAULT_STABLE_UPTIME_MS = 5_000;
+
 export interface HistoryPortHandlers {
   onMessage: (message: PortMessage) => void;
-  onConnect?: () => void;
-  onDisconnect?: () => void;
+  onConnect?: (isReconnect: boolean) => void;
+  onReconnect?: () => void;
+  onDisconnect?: (error?: string) => void;
 }
 
-export function connectHistoryPort(handlers: HistoryPortHandlers): () => void {
+export interface HistoryPortOptions {
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  stableUptimeMs?: number;
+}
+
+export function connectHistoryPort(
+  handlers: HistoryPortHandlers,
+  options: HistoryPortOptions = {},
+): () => void {
   if (typeof chrome === 'undefined' || !chrome.runtime?.connect) {
     return () => {};
   }
 
+  const baseDelayMs = Math.max(1, options.baseDelayMs ?? DEFAULT_RECONNECT_BASE_MS);
+  const maxDelayMs = Math.max(baseDelayMs, options.maxDelayMs ?? DEFAULT_RECONNECT_MAX_MS);
+  const stableUptimeMs = Math.max(1, options.stableUptimeMs ?? DEFAULT_STABLE_UPTIME_MS);
+
   let disposed = false;
   let port: chrome.runtime.Port | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let stabilityTimer: ReturnType<typeof setTimeout> | null = null;
+  let detachListeners: (() => void) | null = null;
   let attempt = 0;
+  let needsReconnectResync = false;
+
+  const clearStabilityTimer = () => {
+    if (stabilityTimer !== null) {
+      clearTimeout(stabilityTimer);
+      stabilityTimer = null;
+    }
+  };
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  const clearListeners = () => {
+    if (detachListeners) {
+      try {
+        detachListeners();
+      } catch {
+        // Ignore listener removal errors on closed ports.
+      }
+      detachListeners = null;
+    }
+  };
 
   const scheduleReconnect = () => {
     if (disposed || reconnectTimer !== null) return;
-    const delay = Math.min(3000, 400 * Math.pow(2, attempt));
-    attempt = Math.min(attempt + 1, 4);
+    const delay = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+    attempt = Math.min(attempt + 1, 10);
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       connect();
@@ -57,27 +103,57 @@ export function connectHistoryPort(handlers: HistoryPortHandlers): () => void {
 
   const connect = () => {
     if (disposed) return;
+    const isReconnect = needsReconnectResync;
     try {
       const nextPort = chrome.runtime.connect({ name: HISTORY_PORT });
       port = nextPort;
-      attempt = 0;
-      handlers.onConnect?.();
+      needsReconnectResync = false;
+
+      clearStabilityTimer();
+      // Reset exponential backoff only once the connection survives ~5s uptime or delivers a message.
+      stabilityTimer = setTimeout(() => {
+        stabilityTimer = null;
+        if (!disposed && port === nextPort) {
+          attempt = 0;
+        }
+      }, stableUptimeMs);
 
       const handleMessage = (raw: unknown) => {
-        if (disposed || !raw || typeof raw !== 'object') return;
+        if (disposed || port !== nextPort) return;
+        attempt = 0;
+        clearStabilityTimer();
+        if (!raw || typeof raw !== 'object') return;
         handlers.onMessage(raw as PortMessage);
       };
 
       const handleDisconnect = () => {
-        if (port === nextPort) port = null;
-        handlers.onDisconnect?.();
+        // Always read chrome.runtime.lastError so Chrome does not log an unchecked error warning.
+        const lastError = chrome.runtime?.lastError?.message;
+        if (port !== nextPort) return;
+        port = null;
+        clearStabilityTimer();
+        clearListeners();
+        if (disposed) return;
+        needsReconnectResync = true;
+        handlers.onDisconnect?.(lastError);
         scheduleReconnect();
       };
 
       nextPort.onMessage.addListener(handleMessage);
       nextPort.onDisconnect.addListener(handleDisconnect);
-    } catch {
-      handlers.onDisconnect?.();
+      detachListeners = () => {
+        nextPort.onMessage.removeListener?.(handleMessage);
+        nextPort.onDisconnect.removeListener?.(handleDisconnect);
+      };
+
+      handlers.onConnect?.(isReconnect);
+      if (isReconnect && !disposed) {
+        handlers.onReconnect?.();
+      }
+    } catch (err) {
+      needsReconnectResync = true;
+      const message = err instanceof Error ? err.message : undefined;
+      handlers.onDisconnect?.(message);
       scheduleReconnect();
     }
   };
@@ -86,17 +162,17 @@ export function connectHistoryPort(handlers: HistoryPortHandlers): () => void {
 
   return () => {
     disposed = true;
-    if (reconnectTimer !== null) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+    clearReconnectTimer();
+    clearStabilityTimer();
+    clearListeners();
     if (port) {
+      const activePort = port;
+      port = null;
       try {
-        port.disconnect();
+        activePort.disconnect();
       } catch {
         // Port already closed.
       }
-      port = null;
     }
   };
 }

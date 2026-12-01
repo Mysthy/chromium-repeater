@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { hexdump, isProbablyText, utf8Decode } from '../../core/bytes';
 import { getHeader } from '../../core/http/headers';
 import type { Header } from '../../core/http/types';
@@ -8,12 +8,13 @@ import { openRepeaterTab } from '../app/events';
 import { formatBytes, formatDateTime, getGapInfo, getWireStatus } from '../lib/format';
 import { prettyPrintBody } from './pretty';
 import {
-  buildRepeaterRequestRaw,
+  buildRepeaterRequest,
   buildRepeaterTarget,
   buildRepeaterTitle,
   buildRequestRaw,
   buildResponseRaw,
   collectSensitiveHeaders,
+  expandMultilineSetCookieHeaders,
   explainBodyState,
   formatHeaderProvenance,
   maskHeaderForDisplay,
@@ -29,8 +30,10 @@ export interface ExchangeInspectorProps {
 }
 
 const DEFAULT_HEX_MAX_BYTES = 64 * 1024;
+const DEFAULT_TEXT_DISPLAY_CHARS = 512 * 1024;
 
 interface MessagePaneProps {
+  exchangeId: string;
   part: 'request' | 'response';
   title: string;
   headers: readonly Header[];
@@ -39,7 +42,8 @@ interface MessagePaneProps {
   bodyBytes: Uint8Array | undefined;
   mimeType: string;
   rawTextMasked: string;
-  rawTextUnmasked: string;
+  /** Built lazily, only when the user explicitly copies the raw text including secrets. */
+  getRawTextUnmasked: () => string;
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   revealedKeys: ReadonlySet<string>;
@@ -50,6 +54,7 @@ interface MessagePaneProps {
 
 function MessagePane(props: MessagePaneProps) {
   const {
+    exchangeId,
     part,
     title,
     headers,
@@ -58,7 +63,7 @@ function MessagePane(props: MessagePaneProps) {
     bodyBytes,
     mimeType,
     rawTextMasked,
-    rawTextUnmasked,
+    getRawTextUnmasked,
     activeTab,
     onTabChange,
     revealedKeys,
@@ -68,28 +73,52 @@ function MessagePane(props: MessagePaneProps) {
   } = props;
 
   const [hexLimit, setHexLimit] = useState(DEFAULT_HEX_MAX_BYTES);
+  const [rawDisplayLimit, setRawDisplayLimit] = useState(DEFAULT_TEXT_DISPLAY_CHARS);
+  const [prettyDisplayLimit, setPrettyDisplayLimit] = useState(DEFAULT_TEXT_DISPLAY_CHARS);
 
   useEffect(() => {
     setHexLimit(DEFAULT_HEX_MAX_BYTES);
-  }, [rawTextUnmasked]);
+    setRawDisplayLimit(DEFAULT_TEXT_DISPLAY_CHARS);
+    setPrettyDisplayLimit(DEFAULT_TEXT_DISPLAY_CHARS);
+  }, [exchangeId]);
+
+  const expandedHeaders = useMemo(
+    () => expandMultilineSetCookieHeaders(headers),
+    [headers],
+  );
 
   const sensitiveFields = useMemo(
-    () => collectSensitiveHeaders(headers, part),
-    [headers, part],
+    () => collectSensitiveHeaders(expandedHeaders, part),
+    [expandedHeaders, part],
   );
 
   const prettyResult = useMemo(() => {
+    if (activeTab !== 'pretty') return null;
     if (!bodyBytes || bodyBytes.byteLength === 0) return null;
     if (!isProbablyText(bodyBytes)) {
       return { format: 'raw' as const, text: `<binary ${bodyBytes.byteLength} bytes>`, formatted: false };
     }
     return prettyPrintBody(utf8Decode(bodyBytes), mimeType);
-  }, [bodyBytes, mimeType]);
+  }, [activeTab, bodyBytes, mimeType]);
 
   const hexText = useMemo(() => {
+    if (activeTab !== 'hex') return '';
     if (!bodyBytes || bodyBytes.byteLength === 0) return '';
     return hexdump(bodyBytes, { width: 16, maxBytes: hexLimit });
-  }, [bodyBytes, hexLimit]);
+  }, [activeTab, bodyBytes, hexLimit]);
+
+  const rawTruncated = rawTextMasked.length > rawDisplayLimit;
+  const displayedRaw = useMemo(
+    () => (rawTruncated ? rawTextMasked.slice(0, rawDisplayLimit) : rawTextMasked),
+    [rawTextMasked, rawTruncated, rawDisplayLimit],
+  );
+
+  const prettyFullText = prettyResult?.text ?? '';
+  const prettyTruncated = prettyFullText.length > prettyDisplayLimit;
+  const displayedPretty = useMemo(
+    () => (prettyTruncated ? prettyFullText.slice(0, prettyDisplayLimit) : prettyFullText),
+    [prettyFullText, prettyTruncated, prettyDisplayLimit],
+  );
 
   const provenance = formatHeaderProvenance(headersSource);
   const showBodyBanner = bodyInfo.state !== 'captured'
@@ -120,9 +149,10 @@ function MessagePane(props: MessagePaneProps) {
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => onCopyRaw(rawTextUnmasked, `Copied raw ${part}`)}
+              title="Copies the full unmasked raw HTTP message, including Authorization, Cookie, and other secrets."
+              onClick={() => onCopyRaw(getRawTextUnmasked(), `Copied raw ${part}`)}
             >
-              Copy as raw
+              Copy raw (includes secrets)
             </button>
           </div>
         </div>
@@ -155,7 +185,28 @@ function MessagePane(props: MessagePaneProps) {
               })}
             </div>
           )}
-          <pre className="code-view mono">{rawTextMasked}</pre>
+          {rawTruncated && (
+            <div className="pretty-meta">
+              <span>
+                Showing {formatBytes(rawDisplayLimit)} of {formatBytes(rawTextMasked.length)} (copy uses full text)
+              </span>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => setRawDisplayLimit(prev => prev + DEFAULT_TEXT_DISPLAY_CHARS)}
+              >
+                Show more (+512 KB)
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => setRawDisplayLimit(rawTextMasked.length)}
+              >
+                Show all
+              </button>
+            </div>
+          )}
+          <pre className="code-view mono">{displayedRaw}</pre>
         </div>
       )}
 
@@ -167,8 +218,29 @@ function MessagePane(props: MessagePaneProps) {
                 <span>Format: {prettyResult.format}</span>
                 <span>MIME: {mimeType || 'unknown'}</span>
                 <span>Size: {formatBytes(bodyBytes?.byteLength)}</span>
+                {prettyTruncated && (
+                  <>
+                    <span>
+                      Showing {formatBytes(prettyDisplayLimit)} of {formatBytes(prettyFullText.length)}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => setPrettyDisplayLimit(prev => prev + DEFAULT_TEXT_DISPLAY_CHARS)}
+                    >
+                      Show more (+512 KB)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => setPrettyDisplayLimit(prettyFullText.length)}
+                    >
+                      Show all
+                    </button>
+                  </>
+                )}
               </div>
-              <pre className="code-view mono">{prettyResult.text}</pre>
+              <pre className="code-view mono">{displayedPretty}</pre>
             </>
           ) : (
             <div className="empty-pane">{explainBodyState(bodyInfo)}</div>
@@ -204,7 +276,7 @@ function MessagePane(props: MessagePaneProps) {
 
       {activeTab === 'headers' && (
         <div className="inspector-body">
-          {headers.length === 0 ? (
+          {expandedHeaders.length === 0 ? (
             <div className="empty-pane">No headers captured.</div>
           ) : (
             <table className="headers-table mono">
@@ -216,7 +288,7 @@ function MessagePane(props: MessagePaneProps) {
                 </tr>
               </thead>
               <tbody>
-                {headers.map((header, idx) => {
+                {expandedHeaders.map((header, idx) => {
                   const key = secretFieldKey(part, idx);
                   const { sensitive, displayValue } = maskHeaderForDisplay(header);
                   const revealed = revealedKeys.has(key);
@@ -262,17 +334,38 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [sendingRepeater, setSendingRepeater] = useState(false);
 
-  // Reset per-field reveals whenever switching to a different exchange.
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (feedbackTimerRef.current !== null) {
+        clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Immediately clear all exchange-specific inspector state when switching selection so stale data can never be sent.
+  useEffect(() => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setExchange(null);
+    setRequestBodyBytes(undefined);
+    setResponseBodyBytes(undefined);
+    setLoadError(null);
     setRevealedKeys(new Set());
+    setFeedback(null);
+    setSendingRepeater(false);
+    setLoading(Boolean(selectedId));
   }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
-      setExchange(null);
-      setRequestBodyBytes(undefined);
-      setResponseBodyBytes(undefined);
-      setLoadError(null);
       setLoading(false);
       return;
     }
@@ -317,11 +410,36 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
     };
   }, [selectedId, selectedVersion]);
 
+  // Synchronous guard: never render or act on a stale exchange whose id does not match selectedId.
+  const activeExchange = exchange && exchange.id === selectedId ? exchange : null;
+  const activeReqBytes = activeExchange ? requestBodyBytes : undefined;
+  const activeResBytes = activeExchange ? responseBodyBytes : undefined;
+
+  const requestRawMasked = useMemo(
+    () => (activeExchange && activeExchange.kind === 'exchange'
+      ? buildRequestRaw(activeExchange, activeReqBytes, { redactSecrets: true, revealedKeys })
+      : ''),
+    [activeExchange, activeReqBytes, revealedKeys],
+  );
+  const responseRawMasked = useMemo(
+    () => (activeExchange && activeExchange.kind === 'exchange'
+      ? buildResponseRaw(activeExchange, activeResBytes, { redactSecrets: true, revealedKeys })
+      : ''),
+    [activeExchange, activeResBytes, revealedKeys],
+  );
+
   const showTransientFeedback = (message: string) => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
     setFeedback(message);
-    setTimeout(() => {
-      setFeedback(curr => (curr === message ? null : curr));
-    }, 2400);
+    feedbackTimerRef.current = setTimeout(() => {
+      feedbackTimerRef.current = null;
+      if (mountedRef.current) {
+        setFeedback(curr => (curr === message ? null : curr));
+      }
+    }, 3200);
   };
 
   const handleToggleReveal = (key: string) => {
@@ -343,27 +461,36 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
   };
 
   const handleSendToRepeater = async () => {
-    if (!exchange || exchange.kind !== 'exchange' || sendingRepeater) return;
+    if (!activeExchange || activeExchange.id !== selectedId || activeExchange.kind !== 'exchange' || sendingRepeater) {
+      return;
+    }
     setSendingRepeater(true);
     try {
+      const target = buildRepeaterTarget(activeExchange.url);
+      const built = buildRepeaterRequest(activeExchange, activeReqBytes);
       const id = crypto.randomUUID();
       const now = Date.now();
       await putRepeaterTab({
         id,
-        title: buildRepeaterTitle(exchange),
+        title: buildRepeaterTitle(activeExchange),
         order: now,
-        raw: buildRepeaterRequestRaw(exchange, requestBodyBytes),
-        target: buildRepeaterTarget(exchange.url),
-        sourceExchangeId: exchange.id,
+        raw: built.raw,
+        target,
+        sourceExchangeId: activeExchange.id,
         createdAt: now,
         updatedAt: now,
       });
-      openRepeaterTab(id);
-      showTransientFeedback('Sent to Repeater');
+      if (!mountedRef.current) return;
+      openRepeaterTab(id, built.note);
+      showTransientFeedback(built.note ? `Sent to Repeater (${built.note})` : 'Sent to Repeater');
     } catch (err) {
-      showTransientFeedback(err instanceof Error ? err.message : 'Failed to create Repeater tab');
+      if (mountedRef.current) {
+        showTransientFeedback(err instanceof Error ? err.message : 'Failed to create Repeater tab');
+      }
     } finally {
-      setSendingRepeater(false);
+      if (mountedRef.current) {
+        setSendingRepeater(false);
+      }
     }
   };
 
@@ -371,14 +498,6 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
     return (
       <section className="inspector-empty" aria-label="Exchange inspector">
         Select an exchange in the table above to inspect request and response details.
-      </section>
-    );
-  }
-
-  if (loading && !exchange) {
-    return (
-      <section className="inspector-empty" aria-label="Exchange inspector">
-        Loading exchange details...
       </section>
     );
   }
@@ -391,16 +510,18 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
     );
   }
 
-  if (!exchange) {
+  if (!activeExchange) {
     return (
       <section className="inspector-empty" aria-label="Exchange inspector">
-        Exchange is no longer in local storage (evicted or cleared).
+        {loading
+          ? 'Loading exchange details...'
+          : 'Exchange is no longer in local storage (evicted or cleared).'}
       </section>
     );
   }
 
-  if (exchange.kind === 'capture-gap') {
-    const gap = getGapInfo(exchange);
+  if (activeExchange.kind === 'capture-gap') {
+    const gap = getGapInfo(activeExchange);
     return (
       <section className="inspector-gap-view" aria-label="Capture gap details">
         <h3>Capture Gap</h3>
@@ -411,56 +532,47 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
           <dt>To</dt>
           <dd>{gap.to !== undefined ? formatDateTime(gap.to) : 'ongoing'}</dd>
           <dt>Tab</dt>
-          <dd>{exchange.tabId}</dd>
+          <dd>{activeExchange.tabId}</dd>
           <dt>Source</dt>
-          <dd>{exchange.source}</dd>
+          <dd>{activeExchange.source}</dd>
           <dt>Recording</dt>
-          <dd>{exchange.recordingId}</dd>
+          <dd>{activeExchange.recordingId}</dd>
         </dl>
       </section>
     );
   }
 
-  const reqMime = exchange.requestBody.mimeType || getHeader(exchange.requestHeaders, 'content-type') || '';
-  const resMime = exchange.responseBody.mimeType
-    || exchange.mimeType
-    || getHeader(exchange.responseHeaders ?? [], 'content-type')
+  const reqMime = activeExchange.requestBody.mimeType || getHeader(activeExchange.requestHeaders, 'content-type') || '';
+  const resMime = activeExchange.responseBody.mimeType
+    || activeExchange.mimeType
+    || getHeader(activeExchange.responseHeaders ?? [], 'content-type')
     || '';
-
-  const requestRawMasked = buildRequestRaw(exchange, requestBodyBytes, {
-    redactSecrets: true,
-    revealedKeys,
-  });
-  const requestRawUnmasked = buildRequestRaw(exchange, requestBodyBytes, { redactSecrets: false });
-  const responseRawMasked = buildResponseRaw(exchange, responseBodyBytes, {
-    redactSecrets: true,
-    revealedKeys,
-  });
-  const responseRawUnmasked = buildResponseRaw(exchange, responseBodyBytes, { redactSecrets: false });
-  const wireStatus = getWireStatus(exchange);
+  const wireStatus = getWireStatus(activeExchange);
 
   return (
     <section className="inspector" aria-label="Exchange inspector">
       <div className="inspector-summary-bar">
-        <div className="inspector-summary-left mono truncate" title={exchange.url}>
-          <span className={`method-${exchange.method.toLowerCase()}`}>{exchange.method}</span>{' '}
-          <span>{exchange.url}</span>
+        <div className="inspector-summary-left mono truncate" title={activeExchange.url}>
+          <span className={`method-${activeExchange.method.toLowerCase()}`}>{activeExchange.method}</span>{' '}
+          <span>{activeExchange.url}</span>
         </div>
         <div className="inspector-summary-right">
-          {exchange.status !== undefined && (
+          {activeExchange.status !== undefined && (
             <span className="badge badge-muted mono">
-              HTTP {exchange.status}
-              {exchange.flags.includes('not-modified') ? ` (wire ${wireStatus ?? 304})` : ''}
+              HTTP {activeExchange.status}
+              {activeExchange.flags.includes('not-modified') || (wireStatus !== undefined && wireStatus !== activeExchange.status)
+                ? ` (wire ${wireStatus ?? 304})`
+                : ''}
             </span>
           )}
-          {exchange.remoteAddress && (
-            <span className="badge badge-muted mono">{exchange.remoteAddress}</span>
+          {activeExchange.remoteAddress && (
+            <span className="badge badge-muted mono">{activeExchange.remoteAddress}</span>
           )}
           {feedback && <span className="badge badge-info">{feedback}</span>}
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => void handleCopy(exchange.url, 'Copied URL')}
+            onClick={() => void handleCopy(activeExchange.url, 'Copied URL')}
           >
             Copy URL
           </button>
@@ -477,15 +589,18 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
 
       <div className="inspector-split">
         <MessagePane
+          exchangeId={activeExchange.id}
           part="request"
           title="Request"
-          headers={exchange.requestHeaders}
-          headersSource={exchange.requestHeadersSource}
-          bodyInfo={exchange.requestBody}
-          bodyBytes={requestBodyBytes}
+          headers={activeExchange.requestHeaders}
+          headersSource={activeExchange.requestHeadersSource}
+          bodyInfo={activeExchange.requestBody}
+          bodyBytes={activeReqBytes}
           mimeType={reqMime}
           rawTextMasked={requestRawMasked}
-          rawTextUnmasked={requestRawUnmasked}
+          getRawTextUnmasked={() => (activeExchange && activeExchange.kind === 'exchange'
+            ? buildRequestRaw(activeExchange, activeReqBytes, { redactSecrets: false })
+            : '')}
           activeTab={reqTab}
           onTabChange={setReqTab}
           revealedKeys={revealedKeys}
@@ -493,15 +608,18 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
           onCopyRaw={(text, label) => void handleCopy(text, label)}
         />
         <MessagePane
+          exchangeId={activeExchange.id}
           part="response"
           title="Response"
-          headers={exchange.responseHeaders ?? []}
-          headersSource={exchange.responseHeadersSource}
-          bodyInfo={exchange.responseBody}
-          bodyBytes={responseBodyBytes}
+          headers={activeExchange.responseHeaders ?? []}
+          headersSource={activeExchange.responseHeadersSource}
+          bodyInfo={activeExchange.responseBody}
+          bodyBytes={activeResBytes}
           mimeType={resMime}
           rawTextMasked={responseRawMasked}
-          rawTextUnmasked={responseRawUnmasked}
+          getRawTextUnmasked={() => (activeExchange && activeExchange.kind === 'exchange'
+            ? buildResponseRaw(activeExchange, activeResBytes, { redactSecrets: false })
+            : '')}
           activeTab={resTab}
           onTabChange={setResTab}
           revealedKeys={revealedKeys}

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "echo-server": "node tools/echo-server.mjs",
     "dev": "wxt",
     "build": "wxt build -b chrome",
     "zip": "wxt zip -b chrome",

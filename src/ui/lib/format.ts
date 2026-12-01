@@ -56,8 +56,9 @@ export function formatPathAndQuery(rawUrl: string): string {
 }
 
 export function getWireStatus(row: ExchangeSummary | Exchange): number | undefined {
-  const value = (row as { wireStatus?: unknown }).wireStatus;
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof row.wireStatus === 'number' && Number.isFinite(row.wireStatus)
+    ? row.wireStatus
+    : undefined;
 }
 
 export interface GapInfo {
@@ -67,13 +68,11 @@ export interface GapInfo {
 }
 
 export function getGapInfo(row: ExchangeSummary | Exchange): GapInfo {
-  const candidate = (row as { gap?: unknown }).gap;
-  if (candidate && typeof candidate === 'object') {
-    const gap = candidate as { reason?: unknown; from?: unknown; to?: unknown };
+  if (row.gap) {
     return {
-      reason: typeof gap.reason === 'string' && gap.reason.trim() ? gap.reason : row.error || 'capture interrupted',
-      from: typeof gap.from === 'number' && Number.isFinite(gap.from) ? gap.from : row.startedAt,
-      to: typeof gap.to === 'number' && Number.isFinite(gap.to) ? gap.to : undefined,
+      reason: row.gap.reason.trim() || row.error || 'capture interrupted',
+      from: Number.isFinite(row.gap.from) ? row.gap.from : row.startedAt,
+      to: row.gap.to !== undefined && Number.isFinite(row.gap.to) ? row.gap.to : undefined,
     };
   }
   return {
@@ -81,4 +80,17 @@ export function getGapInfo(row: ExchangeSummary | Exchange): GapInfo {
     from: row.startedAt,
     to: undefined,
   };
+}
+
+export function formatGapBandLabel(row: ExchangeSummary | Exchange): string {
+  const gap = getGapInfo(row);
+  const fromLabel = formatTime(gap.from);
+  const toLabel = gap.to !== undefined ? formatTime(gap.to) : 'ongoing';
+  return `Capture gap: ${gap.reason} ${fromLabel}-${toLabel}`;
+}
+
+export function formatGapRangeDateTime(gap: GapInfo): string {
+  const fromLabel = formatDateTime(gap.from);
+  const toLabel = gap.to !== undefined ? formatDateTime(gap.to) : 'ongoing';
+  return `${fromLabel} - ${toLabel}`;
 }

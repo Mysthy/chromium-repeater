@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { utf8Encode } from '../../core/bytes';
 import { exchange } from '../../test/exchange';
-import { compileMatcher, matchBytes, matchExchangeMetadata, matchText } from './match';
+import { compileMatcher, matchBytes, matchExchangeMetadata, matchText, MAX_SEARCH_PATTERN_LENGTH } from './match';
 
 describe('compileMatcher & matchText', () => {
   test('matches case-insensitive substring by default and supports case-sensitive mode', () => {
@@ -31,6 +31,11 @@ describe('compileMatcher & matchText', () => {
     if (!regex.ok) return;
     assert.equal(matchText('QUERY USER_ID=42', regex.matcher), true);
     assert.equal(matchText('user_id=abc', regex.matcher), false);
+
+    const tooLong = compileMatcher({ pattern: 'a'.repeat(MAX_SEARCH_PATTERN_LENGTH + 1), regex: true });
+    assert.equal(tooLong.ok, false);
+    const tooLongSubstr = compileMatcher({ pattern: 'a'.repeat(MAX_SEARCH_PATTERN_LENGTH + 1), regex: false });
+    assert.equal(tooLongSubstr.ok, false);
   });
 });
 

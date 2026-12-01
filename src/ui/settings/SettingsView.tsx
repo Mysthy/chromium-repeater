@@ -1,13 +1,31 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
 import { formatBytes } from '../lib/format';
 import { saveSettings } from '../lib/settings';
-import { ScopeEditor } from './ScopeEditor';
+import { hasEmptyScopeHost, ScopeEditor } from './ScopeEditor';
 
 const MIB = 1024 * 1024;
 
+const ALL_SETTINGS_KEYS: readonly (keyof Settings)[] = [
+  'scope',
+  'bodiesOnlyInScope',
+  'bodyMimeAllowlist',
+  'maxBodyBytes',
+  'bodyBudgetBytes',
+  'maxConcurrentBodyReads',
+  'maxExchanges',
+  'maxBodyStoreBytes',
+  'metadataRetentionDays',
+  'cdpMaxResourceBufferSize',
+  'cdpMaxTotalBufferSize',
+  'searchMaxBytesPerBody',
+  'searchMaxTotalBytes',
+  'redactExportsByDefault',
+];
+
 export interface SettingsViewProps {
   settings: Settings;
+  settingsLoaded?: boolean;
   onSaved: (settings: Settings) => void;
 }
 
@@ -29,7 +47,7 @@ function parsePositiveInt(raw: string, fallback: number): number {
 }
 
 export function SettingsView(props: SettingsViewProps) {
-  const { settings, onSaved } = props;
+  const { settings, settingsLoaded = true, onSaved } = props;
 
   const [draft, setDraft] = useState<Settings>(() => mergeSettings(settings));
   const [mimeText, setMimeText] = useState(() => settings.bodyMimeAllowlist.join('\n'));
@@ -41,11 +59,22 @@ export function SettingsView(props: SettingsViewProps) {
   const [searchPerBodyMiB, setSearchPerBodyMiB] = useState(() => bytesToMiBString(settings.searchMaxBytesPerBody));
   const [searchTotalMiB, setSearchTotalMiB] = useState(() => bytesToMiBString(settings.searchMaxTotalBytes));
 
-  const [dirty, setDirty] = useState(false);
+  const [dirtyFields, setDirtyFields] = useState<Set<keyof Settings>>(() => new Set());
+  const dirtyFieldsRef = useRef<Set<keyof Settings>>(dirtyFields);
+  dirtyFieldsRef.current = dirtyFields;
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ kind: 'ok' | 'warn' | 'error'; text: string } | null>(null);
 
-  const syncFromSettings = (next: Settings) => {
+  const markDirty = (key: keyof Settings) => {
+    setDirtyFields(prev => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  };
+
+  const syncFromSettings = (next: Settings, clearDirty = true) => {
     setDraft(mergeSettings(next));
     setMimeText(next.bodyMimeAllowlist.join('\n'));
     setMaxBodyMiB(bytesToMiBString(next.maxBodyBytes));
@@ -55,17 +84,48 @@ export function SettingsView(props: SettingsViewProps) {
     setCdpTotalMiB(bytesToMiBString(next.cdpMaxTotalBufferSize));
     setSearchPerBodyMiB(bytesToMiBString(next.searchMaxBytesPerBody));
     setSearchTotalMiB(bytesToMiBString(next.searchMaxTotalBytes));
-    setDirty(false);
+    if (clearDirty) {
+      setDirtyFields(new Set());
+    }
   };
 
   useEffect(() => {
-    if (!dirty) {
-      syncFromSettings(settings);
+    const dirty = dirtyFieldsRef.current;
+    if (dirty.size === 0) {
+      syncFromSettings(settings, false);
+      return;
     }
-  }, [settings, dirty]);
+    // Preserve unsaved edits for dirty fields while syncing non-dirty fields from external updates.
+    setDraft(prev => {
+      const merged = mergeSettings(settings);
+      const next = { ...merged };
+      for (const key of dirty) {
+        (next as Record<string, unknown>)[key] = prev[key];
+      }
+      return next;
+    });
+    if (!dirty.has('bodyMimeAllowlist')) setMimeText(settings.bodyMimeAllowlist.join('\n'));
+    if (!dirty.has('maxBodyBytes')) setMaxBodyMiB(bytesToMiBString(settings.maxBodyBytes));
+    if (!dirty.has('bodyBudgetBytes')) setBodyBudgetMiB(bytesToMiBString(settings.bodyBudgetBytes));
+    if (!dirty.has('maxBodyStoreBytes')) setMaxBodyStoreMiB(bytesToMiBString(settings.maxBodyStoreBytes));
+    if (!dirty.has('cdpMaxResourceBufferSize')) setCdpResourceMiB(bytesToMiBString(settings.cdpMaxResourceBufferSize));
+    if (!dirty.has('cdpMaxTotalBufferSize')) setCdpTotalMiB(bytesToMiBString(settings.cdpMaxTotalBufferSize));
+    if (!dirty.has('searchMaxBytesPerBody')) setSearchPerBodyMiB(bytesToMiBString(settings.searchMaxBytesPerBody));
+    if (!dirty.has('searchMaxTotalBytes')) setSearchTotalMiB(bytesToMiBString(settings.searchMaxTotalBytes));
+  }, [settings]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!settingsLoaded || saving) return;
+
+    if (dirtyFields.has('scope') && hasEmptyScopeHost(draft.scope)) {
+      setStatusMessage({
+        kind: 'error',
+        text: 'Each scope rule must include a host pattern. Fill in or remove empty scope rules before saving.',
+      });
+      return;
+    }
+
     setSaving(true);
     setStatusMessage(null);
     try {
@@ -74,7 +134,7 @@ export function SettingsView(props: SettingsViewProps) {
         .map(s => s.trim())
         .filter(Boolean);
 
-      const nextPartial: Partial<Settings> = {
+      const resolvedDraft: Settings = {
         ...draft,
         bodyMimeAllowlist: mimeList,
         maxBodyBytes: parsePositiveMiB(maxBodyMiB, draft.maxBodyBytes),
@@ -86,8 +146,14 @@ export function SettingsView(props: SettingsViewProps) {
         searchMaxTotalBytes: parsePositiveMiB(searchTotalMiB, draft.searchMaxTotalBytes),
       };
 
+      // Merge only edited fields onto fresh settings from storage so concurrent changes (e.g. popup scope edits) are preserved.
+      const nextPartial: Partial<Settings> = {};
+      for (const key of dirtyFields) {
+        (nextPartial as Record<string, unknown>)[key] = resolvedDraft[key];
+      }
+
       const { settings: saved, warning } = await saveSettings(nextPartial);
-      syncFromSettings(saved);
+      syncFromSettings(saved, true);
       onSaved(saved);
       setStatusMessage(
         warning
@@ -105,8 +171,8 @@ export function SettingsView(props: SettingsViewProps) {
   };
 
   const handleResetDefaults = () => {
-    syncFromSettings(DEFAULT_SETTINGS);
-    setDirty(true);
+    syncFromSettings(mergeSettings(DEFAULT_SETTINGS), false);
+    setDirtyFields(new Set(ALL_SETTINGS_KEYS));
     setStatusMessage({ kind: 'warn', text: 'Loaded default values. Click Save settings to apply.' });
   };
 
@@ -118,11 +184,11 @@ export function SettingsView(props: SettingsViewProps) {
           <p className="muted">All settings are stored locally in chrome.storage.local. No external network calls.</p>
         </div>
         <div className="settings-header-actions">
-          <button type="button" className="btn" onClick={handleResetDefaults} disabled={saving}>
+          <button type="button" className="btn" onClick={handleResetDefaults} disabled={saving || !settingsLoaded}>
             Reset defaults
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving...' : 'Save settings'}
+          <button type="submit" className="btn btn-primary" disabled={saving || !settingsLoaded}>
+            {!settingsLoaded ? 'Loading...' : saving ? 'Saving...' : 'Save settings'}
           </button>
         </div>
       </div>
@@ -148,7 +214,7 @@ export function SettingsView(props: SettingsViewProps) {
           scope={draft.scope}
           onChange={scope => {
             setDraft(prev => ({ ...prev, scope }));
-            setDirty(true);
+            markDirty('scope');
           }}
         />
       </section>
@@ -162,7 +228,7 @@ export function SettingsView(props: SettingsViewProps) {
               checked={draft.bodiesOnlyInScope}
               onChange={e => {
                 setDraft(prev => ({ ...prev, bodiesOnlyInScope: e.target.checked }));
-                setDirty(true);
+                markDirty('bodiesOnlyInScope');
               }}
             />
             <span>Capture bodies only for in-scope URLs</span>
@@ -178,7 +244,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={maxBodyMiB}
               onChange={e => {
                 setMaxBodyMiB(e.target.value);
-                setDirty(true);
+                markDirty('maxBodyBytes');
               }}
             />
           </label>
@@ -193,7 +259,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={bodyBudgetMiB}
               onChange={e => {
                 setBodyBudgetMiB(e.target.value);
-                setDirty(true);
+                markDirty('bodyBudgetBytes');
               }}
             />
           </label>
@@ -203,7 +269,7 @@ export function SettingsView(props: SettingsViewProps) {
             <input
               type="number"
               min="1"
-              max="32"
+              max="8"
               className="input mono"
               value={draft.maxConcurrentBodyReads}
               onChange={e => {
@@ -211,7 +277,7 @@ export function SettingsView(props: SettingsViewProps) {
                   ...prev,
                   maxConcurrentBodyReads: parsePositiveInt(e.target.value, prev.maxConcurrentBodyReads),
                 }));
-                setDirty(true);
+                markDirty('maxConcurrentBodyReads');
               }}
             />
           </label>
@@ -225,7 +291,7 @@ export function SettingsView(props: SettingsViewProps) {
             value={mimeText}
             onChange={e => {
               setMimeText(e.target.value);
-              setDirty(true);
+              markDirty('bodyMimeAllowlist');
             }}
           />
         </label>
@@ -247,7 +313,7 @@ export function SettingsView(props: SettingsViewProps) {
                   ...prev,
                   maxExchanges: parsePositiveInt(e.target.value, prev.maxExchanges),
                 }));
-                setDirty(true);
+                markDirty('maxExchanges');
               }}
             />
           </label>
@@ -262,7 +328,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={maxBodyStoreMiB}
               onChange={e => {
                 setMaxBodyStoreMiB(e.target.value);
-                setDirty(true);
+                markDirty('maxBodyStoreBytes');
               }}
             />
           </label>
@@ -279,7 +345,7 @@ export function SettingsView(props: SettingsViewProps) {
                   ...prev,
                   metadataRetentionDays: parsePositiveInt(e.target.value, prev.metadataRetentionDays),
                 }));
-                setDirty(true);
+                markDirty('metadataRetentionDays');
               }}
             />
           </label>
@@ -293,7 +359,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={cdpResourceMiB}
               onChange={e => {
                 setCdpResourceMiB(e.target.value);
-                setDirty(true);
+                markDirty('cdpMaxResourceBufferSize');
               }}
             />
           </label>
@@ -307,7 +373,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={cdpTotalMiB}
               onChange={e => {
                 setCdpTotalMiB(e.target.value);
-                setDirty(true);
+                markDirty('cdpMaxTotalBufferSize');
               }}
             />
           </label>
@@ -327,7 +393,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={searchPerBodyMiB}
               onChange={e => {
                 setSearchPerBodyMiB(e.target.value);
-                setDirty(true);
+                markDirty('searchMaxBytesPerBody');
               }}
             />
           </label>
@@ -342,7 +408,7 @@ export function SettingsView(props: SettingsViewProps) {
               value={searchTotalMiB}
               onChange={e => {
                 setSearchTotalMiB(e.target.value);
-                setDirty(true);
+                markDirty('searchMaxTotalBytes');
               }}
             />
           </label>
@@ -353,7 +419,7 @@ export function SettingsView(props: SettingsViewProps) {
               checked={draft.redactExportsByDefault}
               onChange={e => {
                 setDraft(prev => ({ ...prev, redactExportsByDefault: e.target.checked }));
-                setDirty(true);
+                markDirty('redactExportsByDefault');
               }}
             />
             <span>Redact secrets in HAR/JSON exports by default</span>

@@ -293,11 +293,26 @@ body {
   gap: 4px;
 }
 
+.scope-rule-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .scope-rule-row {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+.input-invalid {
+  border-color: var(--danger);
+}
+
+.field-error {
+  font-size: 10px;
+  color: #ff9492;
 }
 
 .scope-proto {

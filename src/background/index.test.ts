@@ -116,7 +116,9 @@ describe('listener registration (MV3)', () => {
     expect(event(chromeMock.tabs.onRemoved)).toBe(1);
     expect(event(chromeMock.permissions.onRemoved)).toBe(1);
     for (const name of ['onBeforeRequest', 'onSendHeaders', 'onHeadersReceived', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred']) {
-      expect(chromeMock.webRequest[name].addListener).toHaveBeenCalledTimes(1);
+      // The Repeater registers its own tabId -1 listener on three of these events (M4a).
+      const repeaterToo = ['onSendHeaders', 'onHeadersReceived', 'onBeforeRedirect'].includes(name);
+      expect(chromeMock.webRequest[name].addListener).toHaveBeenCalledTimes(repeaterToo ? 2 : 1);
       const [, filter, extra] = chromeMock.webRequest[name].addListener.mock.calls[0];
       expect(filter).toEqual({ urls: ['<all_urls>'] });
       if (['onSendHeaders'].includes(name)) expect(extra).toEqual(['requestHeaders', 'extraHeaders']);

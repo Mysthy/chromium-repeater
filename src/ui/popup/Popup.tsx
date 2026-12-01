@@ -1,18 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Scope } from '../../core/scope';
-import type { PortMessage, TabCaptureState } from '../../shared/messages';
-import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
+import type { TabCaptureState } from '../../shared/messages';
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
 import { formatDateTime } from '../lib/format';
-import { connectHistoryPort, sendMessage } from '../lib/runtime';
-import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
-import { ScopeEditor } from '../settings/ScopeEditor';
-import { addHostToScope, extractScopeRuleFromUrl, isHostInIncludeRules } from './scope-helper';
+import { sendMessage } from '../lib/runtime';
+import { loadSettings, saveSettings, subscribeSettings, updateSettings } from '../lib/settings';
+import { hasEmptyScopeHost, ScopeEditor } from '../settings/ScopeEditor';
+import {
+  addHostToScope,
+  extractScopeRuleFromUrl,
+  isHostInIncludeRules,
+  type AddHostResult,
+} from './scope-helper';
+
+const CAPTURE_STATE_POLL_MS = 1500;
 
 export function Popup() {
   const [activeTab, setActiveTab] = useState<chrome.tabs.Tab | null>(null);
   const [captureTabs, setCaptureTabs] = useState<TabCaptureState[]>([]);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [scopeDraft, setScopeDraft] = useState<Scope>(DEFAULT_SETTINGS.scope);
+  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [scopeDraft, setScopeDraft] = useState<Scope>(() => mergeSettings(DEFAULT_SETTINGS).scope);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeDirty, setScopeDirty] = useState(false);
 
@@ -20,46 +28,70 @@ export function Popup() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
-  const refreshCaptureState = useCallback(async () => {
-    const res = await sendMessage('capture/state');
-    if (res.ok) {
-      setCaptureTabs(res.tabs);
-    } else {
-      setActionError(res.error);
+  const mountedRef = useRef(true);
+  const pollingInFlightRef = useRef(false);
+  const scopeDirtyRef = useRef(false);
+  scopeDirtyRef.current = scopeDirty;
+
+  const refreshCaptureState = useCallback(async (fromPoll = false) => {
+    if (fromPoll && pollingInFlightRef.current) return;
+    pollingInFlightRef.current = true;
+    try {
+      const res = await sendMessage('capture/state');
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setCaptureTabs(res.tabs);
+      } else if (!fromPoll) {
+        setActionError(res.error);
+      }
+    } finally {
+      pollingInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
+
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
       void chrome.tabs
         .query({ active: true, currentWindow: true })
-        .then(tabs => setActiveTab(tabs[0] ?? null))
-        .catch(() => setActiveTab(null));
+        .then(tabs => {
+          if (mountedRef.current) setActiveTab(tabs[0] ?? null);
+        })
+        .catch(() => {
+          if (mountedRef.current) setActiveTab(null);
+        });
     }
 
-    void refreshCaptureState();
+    void refreshCaptureState(false);
     void loadSettings().then(loaded => {
+      if (!mountedRef.current) return;
       setSettings(loaded);
-      setScopeDraft(loaded.scope);
+      setSettingsLoaded(true);
+      if (!scopeDirtyRef.current) {
+        setScopeDraft(loaded.scope);
+      }
     });
 
     const unsubSettings = subscribeSettings(next => {
+      if (!mountedRef.current) return;
       setSettings(next);
-      setScopeDraft(next.scope);
-      setScopeDirty(false);
+      setSettingsLoaded(true);
+      // Preserve unsaved popup scope draft if settings changed externally.
+      if (!scopeDirtyRef.current) {
+        setScopeDraft(next.scope);
+      }
     });
 
-    const disconnect = connectHistoryPort({
-      onMessage: (msg: PortMessage) => {
-        if (msg.type === 'capture-state') {
-          setCaptureTabs(msg.tabs);
-        }
-      },
-    });
+    // Poll capture/state instead of opening HISTORY_PORT so popup never processes high-volume exchange broadcasts.
+    const pollTimer = setInterval(() => {
+      void refreshCaptureState(true);
+    }, CAPTURE_STATE_POLL_MS);
 
     return () => {
+      mountedRef.current = false;
+      clearInterval(pollTimer);
       unsubSettings();
-      disconnect();
     };
   }, [refreshCaptureState]);
 
@@ -71,7 +103,7 @@ export function Popup() {
   const activeRecordingCount = captureTabs.filter(t => t.mode !== 'off').length;
 
   const candidateRule = extractScopeRuleFromUrl(tabUrl);
-  const alreadyInScope = candidateRule !== null && isHostInIncludeRules(settings.scope, tabUrl);
+  const alreadyInScope = settingsLoaded && candidateRule !== null && isHostInIncludeRules(settings.scope, tabUrl);
 
   const handleRecordDebugger = async () => {
     if (tabId === undefined || busy) return;
@@ -80,13 +112,14 @@ export function Popup() {
     setInfoNotice(null);
     try {
       const res = await sendMessage('capture/start', { tabId, mode: 'cdp' });
+      if (!mountedRef.current) return;
       if (!res.ok) {
         setActionError(res.error);
       } else {
-        await refreshCaptureState();
+        await refreshCaptureState(false);
       }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -105,25 +138,30 @@ export function Popup() {
     try {
       granted = await chrome.permissions.request({ origins: ['<all_urls>'] });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Host permission request failed.');
+      if (mountedRef.current) {
+        setActionError(err instanceof Error ? err.message : 'Host permission request failed.');
+      }
       return;
     }
 
     if (!granted) {
-      setActionError('Host permission (<all_urls>) was denied. Metadata-only recording requires it.');
+      if (mountedRef.current) {
+        setActionError('Host permission (<all_urls>) was denied. Metadata-only recording requires it.');
+      }
       return;
     }
 
     setBusy(true);
     try {
       const res = await sendMessage('capture/start', { tabId, mode: 'webRequest' });
+      if (!mountedRef.current) return;
       if (!res.ok) {
         setActionError(res.error);
       } else {
-        await refreshCaptureState();
+        await refreshCaptureState(false);
       }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -134,57 +172,78 @@ export function Popup() {
     setInfoNotice(null);
     try {
       const res = await sendMessage('capture/stop', { tabId });
+      if (!mountedRef.current) return;
       if (!res.ok) {
         setActionError(res.error);
       } else {
-        await refreshCaptureState();
+        await refreshCaptureState(false);
       }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleAddHostToScope = async () => {
     if (!tabUrl || busy) return;
+    setBusy(true);
     setActionError(null);
     setInfoNotice(null);
-    const result = addHostToScope(settings.scope, tabUrl);
-    if (!result.added) {
-      setInfoNotice(result.reason ?? 'Host is already in scope.');
-      return;
-    }
-    setBusy(true);
     try {
-      const { settings: saved, warning } = await saveSettings({ ...settings, scope: result.scope });
+      // Read fresh settings from storage inside updateSettings so defaults or stale state never overwrite user settings.
+      let outcome: AddHostResult | null = null;
+      const { settings: saved, changed, warning } = await updateSettings(current => {
+        outcome = addHostToScope(current.scope, tabUrl);
+        return outcome.added ? { scope: outcome.scope } : null;
+      });
+      if (!mountedRef.current) return;
       setSettings(saved);
-      setScopeDraft(saved.scope);
-      setScopeDirty(false);
-      setInfoNotice(
-        warning
-          ? `Added ${result.rule?.host ?? 'host'} to scope (${warning}).`
-          : `Added ${result.rule?.host ?? 'host'} to scope.`,
-      );
+      setSettingsLoaded(true);
+      if (!scopeDirtyRef.current) {
+        setScopeDraft(saved.scope);
+      }
+      const resolved = outcome as AddHostResult | null;
+      if (!changed || !resolved?.added) {
+        setInfoNotice(resolved?.reason ?? 'Host is already in scope.');
+      } else {
+        setInfoNotice(
+          warning
+            ? `Added ${resolved.rule?.host ?? 'host'} to scope (${warning}).`
+            : `Added ${resolved.rule?.host ?? 'host'} to scope.`,
+        );
+      }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+      if (mountedRef.current) {
+        setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleSaveScopeDraft = async () => {
+    if (busy) return;
+    if (hasEmptyScopeHost(scopeDraft)) {
+      setActionError('Each scope rule must include a host pattern (fill in or remove empty rules).');
+      return;
+    }
     setBusy(true);
     setActionError(null);
     setInfoNotice(null);
     try {
-      const { settings: saved, warning } = await saveSettings({ ...settings, scope: scopeDraft });
+      // saveSettings reads fresh settings from storage and merges only { scope }.
+      const { settings: saved, warning } = await saveSettings({ scope: scopeDraft });
+      if (!mountedRef.current) return;
       setSettings(saved);
+      setSettingsLoaded(true);
       setScopeDraft(saved.scope);
       setScopeDirty(false);
       setInfoNotice(warning ? `Scope saved (${warning}).` : 'Scope updated.');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+      if (mountedRef.current) {
+        setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 

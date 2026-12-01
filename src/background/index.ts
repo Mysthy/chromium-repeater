@@ -9,6 +9,10 @@ import { SETTINGS_STORAGE_KEY } from '../shared/settings';
 import { CaptureManager } from './capture/capture-manager';
 import { registerWebRequestListeners } from './capture/webrequest-source';
 import { onBootHooks, runBootHooks } from './recovery';
+import { RepeaterCorrelator } from './repeater/correlate';
+import { registerRepeaterListeners } from './repeater/listeners';
+import { RepeaterService } from './repeater/service';
+import { recoverPendingRuns } from './repeater/store';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
 
@@ -26,7 +30,7 @@ export interface BackgroundContext {
   manager: CaptureManager;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
-  /** Runtime message handlers. M4 replaces 'repeater/send'. */
+  /** Runtime message handlers. */
   handlers: RequestHandlers;
   broadcast: (message: PortMessage) => void;
   /** Boot hooks (DNR sweep, Repeater run recovery...). Same array as the exported `onBootHooks`. */
@@ -45,7 +49,13 @@ export function getBackground(): BackgroundContext | undefined {
   return context;
 }
 
+const recoverRepeater = ({ now }: { now: number }) =>
+  recoverPendingRuns(now, message => context?.broadcast(message));
+
 export function startBackground(): BackgroundContext {
+  const bootTime = Date.now();
+  // The DNR sweep is not a boot hook: it starts right after the listeners are registered and gates only repeater dispatch.
+  if (!onBootHooks.includes(recoverRepeater)) onBootHooks.push(recoverRepeater);
   const settings = new SettingsStore();
   const ports = new Set<chrome.runtime.Port>();
   const broadcast = (message: PortMessage) => {
@@ -58,6 +68,9 @@ export function startBackground(): BackgroundContext {
   let init: Promise<void> = Promise.resolve();
   const manager = new CaptureManager({ writer, getSettings: () => settings.get(), broadcast, ready: () => init });
   settings.onChange(next => manager.settingsChanged(next));
+
+  const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
+  const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
 
   const handlers: RequestHandlers = {
     async 'capture/start'(request) {
@@ -78,9 +91,9 @@ export function startBackground(): BackgroundContext {
       await settings.load();
       return { ok: true };
     },
-    // M4 replaces this handler.
-    async 'repeater/send'() {
-      return { ok: false, error: REPEATER_UNAVAILABLE };
+    async 'repeater/send'(request) {
+      if (!chrome.declarativeNetRequest) return { ok: false, error: REPEATER_UNAVAILABLE };
+      return { ok: true, runId: await repeater.send(request) };
     },
   };
 
@@ -120,6 +133,7 @@ export function startBackground(): BackgroundContext {
     void init.then(() => manager.cdp.handleDetach(source, reason));
   });
   registerWebRequestListeners(manager.webRequest);
+  registerRepeaterListeners(repeaterCorrelator);
   chrome.webNavigation.onCreatedNavigationTarget.addListener(details => {
     void init.then(() => manager.onPopup(details.sourceTabId, details.tabId));
   });
@@ -132,6 +146,11 @@ export function startBackground(): BackgroundContext {
 
   // ---- boot ---------------------------------------------------------------
 
+  // Remove every session rule a previous worker left behind. Fire and forget: `init` (and with it every capture
+  // handler) never waits for this sweep. It never rejects and every wait for it is bounded (SWEEP_TIMEOUT_MS); the
+  // Repeater gates its own dispatch on it, retries it before each send and refuses to send while it fails or hangs.
+  void repeater.sweepAtBoot();
+
   init = (async () => {
     try {
       manager.settingsChanged(await settings.load());
@@ -140,7 +159,7 @@ export function startBackground(): BackgroundContext {
     } catch (error) {
       console.error('background boot failed', error);
     }
-    await runBootHooks({ now: Date.now() });
+    await runBootHooks({ now: bootTime });
   })();
 
   context = { settings, writer, manager, init, handlers, broadcast, bootHooks: onBootHooks };

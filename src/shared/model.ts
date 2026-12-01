@@ -123,6 +123,7 @@ export interface RepeaterRun {
     fetchType?: string;
     body?: Uint8Array;
     bodyState: BodyState;
+    truncated?: boolean;
   };
   startedAt?: number;
   endedAt?: number;

@@ -24,6 +24,7 @@ export interface FilterBarProps {
   searchError: string | null;
   searchStats: SearchStats | null;
   searchMatchCount: number | null;
+  searchLoadedMatchCount?: number | null;
   onSearchTextChange: (value: string) => void;
   onSearchRegexChange: (value: boolean) => void;
   onSearchSubmit: () => void;
@@ -46,6 +47,7 @@ export function FilterBar(props: FilterBarProps) {
     searchError,
     searchStats,
     searchMatchCount,
+    searchLoadedMatchCount,
     onSearchTextChange,
     onSearchRegexChange,
     onSearchSubmit,
@@ -128,10 +130,10 @@ export function FilterBar(props: FilterBarProps) {
               Searching{searchStats ? ` (${formatBytes(searchStats.scannedBytes)} scanned)` : '...'}
             </span>
           )}
-          {!searchRunning && searchMatchCount !== null && (
+          {searchMatchCount !== null && (!searchRunning || searchMatchCount > 0) && (
             <span className="badge badge-muted">
-              {searchMatchCount} match{searchMatchCount === 1 ? '' : 'es'}
-              {searchStats ? ` · ${formatBytes(searchStats.scannedBytes)} scanned` : ''}
+              {searchMatchCount} match{searchMatchCount === 1 ? '' : 'es'} ({searchLoadedMatchCount ?? 0} loaded)
+              {!searchRunning && searchStats ? ` · ${formatBytes(searchStats.scannedBytes)} scanned` : ''}
             </span>
           )}
           {searchStats && searchStats.skippedBodies > 0 && (

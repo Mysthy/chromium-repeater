@@ -1,9 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ExchangeSummary } from '../../shared/model';
 import {
   formatBytes,
   formatDateTime,
+  formatGapBandLabel,
+  formatGapRangeDateTime,
   formatPathAndQuery,
   formatTime,
   getGapInfo,
@@ -19,13 +21,23 @@ export interface HistoryGridProps {
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
+  filterKey?: string;
 }
 
 const ROW_HEIGHT = 27;
+const MAX_CONSECUTIVE_AUTO_LOADS = 3;
 
 export function HistoryGrid(props: HistoryGridProps) {
-  const { rows, selectedId, onSelect, hasMore, loadingMore, onLoadMore } = props;
+  const { rows, selectedId, onSelect, hasMore, loadingMore, onLoadMore, filterKey = '' } = props;
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevRowsRef = useRef<readonly ExchangeSummary[]>(rows);
+  const prevFilterKeyRef = useRef<string>(filterKey);
+
+  const autoLoadCountRef = useRef(0);
+  const lastAutoLoadScrollTopRef = useRef(0);
+  const onLoadMoreRef = useRef(onLoadMore);
+  onLoadMoreRef.current = onLoadMore;
+  const [autoLoadPaused, setAutoLoadPaused] = useState(false);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -34,14 +46,77 @@ export function HistoryGrid(props: HistoryGridProps) {
     overscan: 16,
   });
 
+  // Reset auto-load cap whenever filters change so the user gets fresh automatic paging on the new view.
+  useEffect(() => {
+    autoLoadCountRef.current = 0;
+    lastAutoLoadScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    setAutoLoadPaused(false);
+  }, [filterKey]);
+
+  // Keep scroll anchored when new rows prepend at the top while scrolled down.
+  useLayoutEffect(() => {
+    const prevRows = prevRowsRef.current;
+    const prevFilter = prevFilterKeyRef.current;
+    prevRowsRef.current = rows;
+    prevFilterKeyRef.current = filterKey;
+
+    if (prevFilter !== filterKey) return;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl || scrollEl.scrollTop <= 0 || prevRows.length === 0 || rows.length === 0) {
+      return;
+    }
+    // Fast path: head row did not change (no prepend at top).
+    if (rows[0].id === prevRows[0].id) {
+      return;
+    }
+
+    const oldAnchorIdx = Math.min(prevRows.length - 1, Math.floor(scrollEl.scrollTop / ROW_HEIGHT));
+    const anchorId = prevRows[oldAnchorIdx]?.id;
+    if (!anchorId) return;
+
+    const newAnchorIdx = rows.findIndex(r => r.id === anchorId);
+    if (newAnchorIdx > oldAnchorIdx) {
+      const deltaPx = (newAnchorIdx - oldAnchorIdx) * ROW_HEIGHT;
+      scrollEl.scrollTop += deltaPx;
+      lastAutoLoadScrollTopRef.current += deltaPx;
+    }
+  }, [rows, filterKey]);
+
   const virtualItems = virtualizer.getVirtualItems();
   const lastVirtualIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1].index : -1;
 
   useEffect(() => {
-    if (hasMore && !loadingMore && lastVirtualIndex >= 0 && lastVirtualIndex >= rows.length - 25) {
-      onLoadMore();
+    if (!hasMore || loadingMore || lastVirtualIndex < 0 || lastVirtualIndex < rows.length - 25) {
+      return;
     }
-  }, [hasMore, loadingMore, lastVirtualIndex, rows.length, onLoadMore]);
+    // Cap consecutive auto-loads without downward scrolling so restrictive filters do not auto-page the entire DB.
+    if (autoLoadCountRef.current >= MAX_CONSECUTIVE_AUTO_LOADS) {
+      setAutoLoadPaused(true);
+      return;
+    }
+    autoLoadCountRef.current += 1;
+    lastAutoLoadScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    onLoadMoreRef.current();
+  }, [hasMore, loadingMore, lastVirtualIndex, rows.length]);
+
+  const handleScroll = () => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+    if (scrollEl.scrollTop > lastAutoLoadScrollTopRef.current + ROW_HEIGHT * 4) {
+      autoLoadCountRef.current = 0;
+      lastAutoLoadScrollTopRef.current = scrollEl.scrollTop;
+      if (autoLoadPaused) {
+        setAutoLoadPaused(false);
+      }
+    }
+  };
+
+  const handleManualLoadMore = () => {
+    autoLoadCountRef.current = 0;
+    lastAutoLoadScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    setAutoLoadPaused(false);
+    onLoadMore();
+  };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (rows.length === 0) return;
@@ -92,6 +167,7 @@ export function HistoryGrid(props: HistoryGridProps) {
         tabIndex={0}
         role="grid"
         aria-label="HTTP History"
+        onScroll={handleScroll}
         onKeyDown={handleKeyDown}
       >
         {rows.length === 0 ? (
@@ -117,8 +193,8 @@ export function HistoryGrid(props: HistoryGridProps) {
 
               if (row.kind === 'capture-gap') {
                 const gap = getGapInfo(row);
-                const fromLabel = formatTime(gap.from);
-                const toLabel = gap.to !== undefined ? formatTime(gap.to) : 'ongoing';
+                const bandLabel = formatGapBandLabel(row);
+                const rangeTitle = formatGapRangeDateTime(gap);
                 return (
                   <div
                     key={row.id}
@@ -127,11 +203,9 @@ export function HistoryGrid(props: HistoryGridProps) {
                     className={`history-row history-row-gap ${isSelected ? 'is-selected' : ''}`}
                     style={style}
                     onClick={() => onSelect(row.id)}
-                    title={`Capture gap on tab ${row.tabId} (${row.source}): ${gap.reason} (${formatDateTime(gap.from)} - ${formatDateTime(gap.to)})`}
+                    title={`Capture gap on tab ${row.tabId} (${row.source}): ${gap.reason} (${rangeTitle})`}
                   >
-                    <span className="gap-band-label">
-                      Capture gap: {gap.reason} {fromLabel}-{toLabel}
-                    </span>
+                    <span className="gap-band-label">{bandLabel}</span>
                     <span className="gap-band-meta">
                       tab {row.tabId} · {row.source === 'cdp' ? 'CDP' : 'WR'}
                     </span>
@@ -142,6 +216,7 @@ export function HistoryGrid(props: HistoryGridProps) {
               const statusClass = getStatusClass(row);
               const wireStatus = getWireStatus(row);
               const hasNotModified = row.flags.includes('not-modified');
+              const showWireMarker = hasNotModified || (wireStatus !== undefined && wireStatus !== row.status);
               const mimeShort = row.mimeType
                 ? row.mimeType.split(';', 1)[0].trim()
                 : getMimeCategory(row.mimeType);
@@ -172,14 +247,14 @@ export function HistoryGrid(props: HistoryGridProps) {
                   </span>
                   <span
                     className={`col-status mono status-${statusClass}`}
-                    title={row.error || (hasNotModified ? `Wire status ${wireStatus ?? 304} Not Modified` : undefined)}
+                    title={row.error || (showWireMarker ? `Wire status ${wireStatus ?? 304}` : undefined)}
                   >
                     {statusClass === 'failed' ? (
                       'ERR'
                     ) : row.status !== undefined ? (
                       <>
                         <span>{row.status}</span>
-                        {hasNotModified && (
+                        {showWireMarker && (
                           <span className="wire-304-marker" title={`Wire status ${wireStatus ?? 304}`}>
                             {wireStatus ?? 304}
                           </span>
@@ -199,6 +274,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                   <span className="col-flags">
                     {row.flags.map(flag => {
                       const meta = FLAG_META[flag];
+                      if (!meta) return null;
                       return (
                         <span
                           key={flag}
@@ -229,9 +305,14 @@ export function HistoryGrid(props: HistoryGridProps) {
           {loadingMore ? (
             <span className="muted">Loading older exchanges...</span>
           ) : (
-            <button type="button" className="btn btn-sm" onClick={onLoadMore}>
-              Load older exchanges
-            </button>
+            <>
+              {autoLoadPaused && (
+                <span className="muted">Auto-load paused to avoid scanning all history · </span>
+              )}
+              <button type="button" className="btn btn-sm" onClick={handleManualLoadMore}>
+                Load older exchanges
+              </button>
+            </>
           )}
         </div>
       )}

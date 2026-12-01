@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
-import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
 import { HistoryView } from '../history/HistoryView';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
@@ -21,7 +21,9 @@ interface StorageStatus {
 export function App() {
   const [view, setView] = useState<AppView>('history');
   const [focusTabId, setFocusTabId] = useState<string | undefined>(undefined);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [repeaterNote, setRepeaterNote] = useState<string | null>(null);
+  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [captureTabs, setCaptureTabs] = useState<TabCaptureState[]>([]);
   const [storage, setStorage] = useState<StorageStatus>({
     supported: typeof navigator !== 'undefined' && Boolean(navigator.storage),
@@ -57,17 +59,27 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     void refreshStorageStatus(true);
-    void loadSettings().then(setSettings);
-    void sendMessage('capture/state').then(res => {
-      if (res.ok) setCaptureTabs(res.tabs);
+    void loadSettings().then(loaded => {
+      if (!active) return;
+      setSettings(loaded);
+      setSettingsLoaded(true);
     });
-    const unsubSettings = subscribeSettings(setSettings);
-    const unsubRepeater = onOpenRepeaterTab(repeaterTabId => {
+    void sendMessage('capture/state').then(res => {
+      if (active && res.ok) setCaptureTabs(res.tabs);
+    });
+    const unsubSettings = subscribeSettings(next => {
+      setSettings(next);
+      setSettingsLoaded(true);
+    });
+    const unsubRepeater = onOpenRepeaterTab((repeaterTabId, note) => {
       setFocusTabId(repeaterTabId);
+      setRepeaterNote(note ?? null);
       setView('repeater');
     });
     return () => {
+      active = false;
       unsubSettings();
       unsubRepeater();
     };
@@ -151,12 +163,20 @@ export function App() {
         </div>
         {view === 'repeater' && (
           <div className="view-slot is-visible">
+            {repeaterNote && (
+              <div className="warning-banner" role="status">
+                <span>{repeaterNote}</span>
+                <button type="button" className="btn btn-xs" onClick={() => setRepeaterNote(null)}>
+                  Dismiss
+                </button>
+              </div>
+            )}
             <RepeaterPanel focusTabId={focusTabId} />
           </div>
         )}
         {view === 'settings' && (
           <div className="view-slot is-visible view-scroll">
-            <SettingsView settings={settings} onSaved={setSettings} />
+            <SettingsView settings={settings} settingsLoaded={settingsLoaded} onSaved={setSettings} />
           </div>
         )}
       </main>
