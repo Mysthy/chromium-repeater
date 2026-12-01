@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { RepeaterTab } from '../../shared/model';
+import { useI18n } from '../i18n';
 import { createTabFromPaste, formatHostPort, nextFocusIndex, pasteInto, type Scheme } from './model';
 
 export type CreateResult = { ok: true } | { ok: false; error: string };
@@ -14,6 +15,7 @@ export interface PasteDialogProps {
 const FOCUSABLE = 'textarea:not(:disabled), select:not(:disabled), input:not(:disabled), button:not(:disabled)';
 
 export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
+  const { t } = useI18n();
   const [text, setText] = useState('');
   const [scheme, setScheme] = useState<Scheme>('https');
   const [busy, setBusy] = useState(false);
@@ -82,7 +84,7 @@ export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
     try {
       outcome = await onCreate(final.tab);
     } catch (err) {
-      outcome = { ok: false, error: err instanceof Error && err.message ? err.message : 'Could not save the tab.' };
+      outcome = { ok: false, error: err instanceof Error && err.message ? err.message : t('repeater.paste.saveFailed') };
     }
     busyRef.current = false;
     if (!mounted.current) return;
@@ -103,10 +105,9 @@ export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
         aria-labelledby="paste-title"
         onKeyDown={trapFocus}
       >
-        <h2 id="paste-title">Paste raw request</h2>
+        <h2 id="paste-title">{t('repeater.paste.title')}</h2>
         <p className="muted">
-          Paste the request as plain text, for example from another tool. Every line break, including the ones inside the
-          body, is converted to CRLF.
+          {t('repeater.paste.desc')}
         </p>
         <textarea
           ref={areaRef}
@@ -114,7 +115,7 @@ export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
           spellCheck={false}
           placeholder={'POST /api/login HTTP/1.1\nHost: example.com\nContent-Type: application/json\n\n{"user":"a"}'}
           value={text}
-          aria-label="Raw HTTP request"
+          aria-label={t('repeater.paste.areaAria')}
           disabled={busy}
           onPaste={onPaste}
           onChange={e => {
@@ -124,18 +125,18 @@ export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
         />
         <div className="repeater-dialog-row">
           <label className="repeater-field">
-            <span>Scheme for Host-based requests</span>
+            <span>{t('repeater.paste.schemeLabel')}</span>
             <select className="input" value={scheme} disabled={busy} onChange={e => setScheme(e.target.value as Scheme)}>
               <option value="https">https</option>
               <option value="http">http</option>
             </select>
           </label>
           <div className="repeater-paste-result" aria-live="polite">
-            {!touched && <span className="muted">The destination is read from the Host header or an absolute URL.</span>}
+            {!touched && <span className="muted">{t('repeater.paste.hint')}</span>}
             {touched && !result.ok && <span className="error-text">{result.error}</span>}
             {touched && result.ok && (
               <span>
-                Destination <span className="mono">{result.tab.target.scheme}://{formatHostPort(result.tab.target)}</span>
+                {t('repeater.destination')} <span className="mono">{result.tab.target.scheme}://{formatHostPort(result.tab.target)}</span>
                 {result.warnings.length > 0 && (
                   <span className="repeater-warn-text"> · {result.warnings.join(' · ')}</span>
                 )}
@@ -145,13 +146,13 @@ export function PasteDialog({ tabs, onCreate, onCancel }: PasteDialogProps) {
         </div>
         {submitError && (
           <div className="repeater-banner repeater-banner-danger" role="alert">
-            The tab was not created: {submitError} Your text is still here; try again.
+            {t('repeater.paste.submitErr', { error: submitError })}
           </div>
         )}
         <div className="repeater-dialog-actions">
-          <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn" disabled={busy} onClick={onCancel}>{t('common.cancel')}</button>
           <button type="button" className="btn btn-primary" disabled={!result.ok || busy} onClick={() => void create()}>
-            {busy ? 'Creating…' : 'Create tab'}
+            {busy ? t('repeater.paste.creating') : t('repeater.paste.create')}
           </button>
         </div>
       </div>

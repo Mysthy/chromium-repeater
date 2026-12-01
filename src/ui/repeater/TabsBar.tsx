@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RepeaterTab } from '../../shared/model';
+import { useI18n } from '../i18n';
 import { onTablistKeyDown } from './tablist';
 
 export interface TabsBarProps {
@@ -15,6 +16,7 @@ export interface TabsBarProps {
 
 export function TabsBar(props: TabsBarProps) {
   const { tabs, activeId, onSelect, onNew, onPaste, onRename, onClose, onMove } = props;
+  const { t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function TabsBar(props: TabsBarProps) {
   return (
     <div className="repeater-tabs-wrap">
       <div className="repeater-tabs-row">
-        <div className="repeater-tabs" role="tablist" aria-label="Repeater tabs" onKeyDown={onTablistKeyDown}>
+        <div className="repeater-tabs" role="tablist" aria-label={t('repeater.tabs.aria')} onKeyDown={onTablistKeyDown}>
           {tabs.map((tab, index) => {
             const isActive = tab.id === activeId;
             return (
@@ -92,7 +94,7 @@ export function TabsBar(props: TabsBarProps) {
                     ref={inputRef}
                     className="input repeater-tab-input"
                     value={draftTitle}
-                    aria-label="Tab name"
+                    aria-label={t('repeater.tabs.nameAria')}
                     maxLength={80}
                     onChange={e => setDraftTitle(e.target.value)}
                     onBlur={commitRename}
@@ -108,7 +110,7 @@ export function TabsBar(props: TabsBarProps) {
                     aria-selected={isActive}
                     tabIndex={isActive || (!active && index === 0) ? 0 : -1}
                     className="repeater-tab-label truncate"
-                    title={`${tab.title} (double-click to rename)`}
+                    title={t('repeater.tabs.renameTitle', { title: tab.title })}
                     onClick={() => onSelect(tab.id)}
                     onDoubleClick={() => startRename(tab)}
                   >
@@ -118,8 +120,8 @@ export function TabsBar(props: TabsBarProps) {
                 <button
                   type="button"
                   className="repeater-tab-close"
-                  aria-label={`Close ${tab.title}`}
-                  title="Close tab"
+                  aria-label={t('repeater.tabs.closeAria', { title: tab.title })}
+                  title={t('repeater.tabs.closeTitle')}
                   onClick={() => setClosingId(tab.id)}
                 >
                   ×
@@ -129,39 +131,39 @@ export function TabsBar(props: TabsBarProps) {
           })}
         </div>
         <div className="repeater-tabs-actions">
-          <button type="button" className="btn btn-sm" onClick={onNew}>New tab</button>
-          <button type="button" className="btn btn-sm" onClick={onPaste}>Paste raw request</button>
+          <button type="button" className="btn btn-sm" onClick={onNew}>{t('repeater.newTab')}</button>
+          <button type="button" className="btn btn-sm" onClick={onPaste}>{t('repeater.pasteRaw')}</button>
           {active && (
             <>
-              <button type="button" className="btn btn-sm" onClick={() => startRename(active)}>Rename</button>
+              <button type="button" className="btn btn-sm" onClick={() => startRename(active)}>{t('repeater.tabs.rename')}</button>
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label="Move tab left"
-                title="Move tab left"
+                aria-label={t('repeater.tabs.moveLeft')}
+                title={t('repeater.tabs.moveLeft')}
                 disabled={activeIndex <= 0}
                 onClick={() => onMove(active.id, activeIndex - 1)}
               >
-                Move left
+                {t('repeater.tabs.moveLeft')}
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label="Move tab right"
-                title="Move tab right"
+                aria-label={t('repeater.tabs.moveRight')}
+                title={t('repeater.tabs.moveRight')}
                 disabled={activeIndex < 0 || activeIndex >= tabs.length - 1}
                 onClick={() => onMove(active.id, activeIndex + 1)}
               >
-                Move right
+                {t('repeater.tabs.moveRight')}
               </button>
             </>
           )}
         </div>
       </div>
       {closing && (
-        <div className="repeater-confirm" role="alertdialog" aria-label="Close tab">
+        <div className="repeater-confirm" role="alertdialog" aria-label={t('repeater.tabs.closeDialogAria')}>
           <span>
-            Close <strong>{closing.title}</strong>? The request and its target are deleted. Past runs stay in the database.
+            {t('repeater.tabs.closeConfirm', { title: closing.title })}
           </span>
           <button
             type="button"
@@ -171,9 +173,9 @@ export function TabsBar(props: TabsBarProps) {
               setClosingId(null);
             }}
           >
-            Close tab
+            {t('repeater.tabs.closeBtn')}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setClosingId(null)}>Keep tab</button>
+          <button type="button" className="btn btn-sm" onClick={() => setClosingId(null)}>{t('repeater.tabs.keepBtn')}</button>
         </div>
       )}
     </div>

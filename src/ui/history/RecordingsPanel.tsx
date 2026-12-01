@@ -1,4 +1,5 @@
 import type { Recording } from '../../shared/model';
+import { useI18n } from '../i18n';
 import { formatDateTime, formatDuration } from '../lib/format';
 
 export interface RecordingsPanelProps {
@@ -10,40 +11,41 @@ export interface RecordingsPanelProps {
 
 export function RecordingsPanel(props: RecordingsPanelProps) {
   const { recordings, loading, onRefresh, onClose } = props;
+  const { t } = useI18n();
   const sorted = [...recordings].sort((a, b) => b.startedAt - a.startedAt);
 
   return (
-    <section className="recordings-panel" aria-label="Capture recordings">
+    <section className="recordings-panel" aria-label={t('recordings.aria')}>
       <div className="recordings-panel-head">
         <div className="recordings-panel-title">
-          <strong>Recordings</strong>
+          <strong>{t('recordings.title')}</strong>
           <span className="muted">
-            Intervals when capture was active ({sorted.length})
+            {t('recordings.subtitle', { count: sorted.length })}
           </span>
         </div>
         <div className="recordings-panel-actions">
           <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={loading}>
-            {loading ? 'Refreshing...' : 'Refresh'}
+            {loading ? t('common.refreshing') : t('common.refresh')}
           </button>
           <button type="button" className="btn btn-sm" onClick={onClose}>
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>
 
       {sorted.length === 0 ? (
-        <div className="recordings-empty">No recording sessions recorded yet.</div>
+        <div className="recordings-empty">{t('recordings.empty')}</div>
       ) : (
         <div className="recordings-table-wrap">
           <table className="recordings-table mono">
             <thead>
               <tr>
-                <th>Tab</th>
-                <th>Source</th>
-                <th>Started</th>
-                <th>Ended</th>
-                <th>Duration</th>
-                <th>End Reason</th>
+                <th>{t('recordings.col.tab')}</th>
+                <th>{t('recordings.col.source')}</th>
+                <th>{t('recordings.col.started')}</th>
+                <th>{t('recordings.col.ended')}</th>
+                <th>{t('recordings.col.duration')}</th>
+                <th>{t('recordings.col.endReason')}</th>
               </tr>
             </thead>
             <tbody>
@@ -56,9 +58,9 @@ export function RecordingsPanel(props: RecordingsPanelProps) {
                     </span>
                   </td>
                   <td>{formatDateTime(rec.startedAt)}</td>
-                  <td>{rec.endedAt !== undefined ? formatDateTime(rec.endedAt) : 'Active'}</td>
+                  <td>{rec.endedAt !== undefined ? formatDateTime(rec.endedAt) : t('recordings.active')}</td>
                   <td>{formatDuration(rec.startedAt, rec.endedAt)}</td>
-                  <td>{rec.endReason ?? (rec.endedAt === undefined ? 'recording' : '—')}</td>
+                  <td>{rec.endReason ?? (rec.endedAt === undefined ? t('recordings.recording') : '—')}</td>
                 </tr>
               ))}
             </tbody>

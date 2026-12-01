@@ -1,10 +1,7 @@
+import { useI18n } from '../i18n';
+import { translateLintIssue } from '../i18n/repeaterHelpers';
 import type { Analysis, EditorIssue } from './model';
 
-const SEVERITY_LABEL: Record<EditorIssue['severity'], string> = {
-  error: 'Error',
-  warning: 'Warning',
-  info: 'Note',
-};
 const SEVERITY_CLASS: Record<EditorIssue['severity'], string> = {
   error: 'badge-danger',
   warning: 'badge-warn',
@@ -13,13 +10,18 @@ const SEVERITY_CLASS: Record<EditorIssue['severity'], string> = {
 const ORDER: EditorIssue['severity'][] = ['error', 'warning', 'info'];
 
 export function LintPanel({ analysis }: { analysis: Analysis }) {
+  const { t, locale } = useI18n();
   const sorted = [...analysis.issues].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
   return (
-    <section className="repeater-lint" aria-label="Request checks">
+    <section className="repeater-lint" aria-label={t('repeater.lint.aria')}>
       <header className="repeater-section-head">
-        <h3>Request checks</h3>
+        <h3>{t('repeater.lint.title')}</h3>
         <span className="muted">
-          {analysis.blocking ? 'Blocking issues found' : sorted.length ? 'Nothing blocks sending' : 'No issues'}
+          {analysis.blocking
+            ? t('repeater.lint.blocking')
+            : sorted.length
+              ? t('repeater.lint.nonBlocking')
+              : t('repeater.lint.none')}
         </span>
       </header>
       {analysis.blocking && (
@@ -28,13 +30,13 @@ export function LintPanel({ analysis }: { analysis: Analysis }) {
         </div>
       )}
       {sorted.length === 0 ? (
-        <p className="muted repeater-pad">The browser transport can send this request as typed.</p>
+        <p className="muted repeater-pad">{t('repeater.lint.ok')}</p>
       ) : (
         <ul className="repeater-issues">
           {sorted.map((issue, index) => (
             <li key={`${issue.code}-${issue.header ?? ''}-${index}`}>
-              <span className={`badge ${SEVERITY_CLASS[issue.severity]}`}>{SEVERITY_LABEL[issue.severity]}</span>
-              <span>{issue.message}</span>
+              <span className={`badge ${SEVERITY_CLASS[issue.severity]}`}>{t(`repeater.sev.${issue.severity}`)}</span>
+              <span>{translateLintIssue(issue, locale)}</span>
               <span className="mono muted repeater-issue-code">{issue.code}</span>
             </li>
           ))}

@@ -3,6 +3,8 @@ import { isProbablyText, utf8Decode } from '../../core/bytes';
 import { diffLines } from '../../core/diff';
 import { getHeader } from '../../core/http/headers';
 import type { RepeaterRun } from '../../shared/model';
+import { useI18n } from '../i18n';
+import { localizeResponseNotes, localizeRunStatus, translateLintIssue } from '../i18n/repeaterHelpers';
 import { formatBytes, formatDateTime, formatDuration } from '../lib/format';
 import { detectPrettyFormat, prettyPrintBody } from '../history/pretty';
 import { DiffView } from './DiffView';
@@ -13,11 +15,9 @@ import {
   capBytes,
   defaultBodyMode,
   formatHeaderBlock,
-  headersSourceLabel,
   hexdumpWindow,
   nextDisplayLimit,
   prettyAllowed,
-  responseNotes,
   runStatusLabel,
   statusLine,
   typedHeaderBlock,
@@ -34,7 +34,9 @@ const TONE_CLASS = {
 } as const;
 
 export function StatusBadge({ run }: { run: Pick<RepeaterRun, 'status' | 'blockReason' | 'error'> }) {
-  const { label, tone } = runStatusLabel(run);
+  const { t } = useI18n();
+  const { tone } = runStatusLabel(run);
+  const { label } = localizeRunStatus(run, t);
   return <span className={`badge ${TONE_CLASS[tone]}`}>{label}</span>;
 }
 
@@ -49,6 +51,7 @@ function looksLikeText(bytes: Uint8Array): boolean {
 }
 
 function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) {
+  const { t } = useI18n();
   const text = useMemo(() => looksLikeText(bytes), [bytes]);
   const prettyKind = useMemo(
     () => (text ? detectPrettyFormat(mimeType, utf8Decode(bytes.subarray(0, 4096))) : 'raw'),
@@ -69,7 +72,7 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
       return {
         body: utf8Decode(shown),
         hidden,
-        note: `Pretty printing is off for bodies over ${formatBytes(PRETTY_BUDGET)}; showing the raw text.`,
+        note: t('repeater.resp.prettyTooLarge', { limit: formatBytes(PRETTY_BUDGET) }),
         window: null,
       };
     }
@@ -79,17 +82,17 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
     return {
       body: pretty.text,
       hidden,
-      note: pretty.formatted ? '' : 'This body has no known structured format, or it does not parse; showing it unformatted.',
+      note: pretty.formatted ? '' : t('repeater.resp.prettyUnformatted'),
       window: null,
     };
-  }, [mode, bytes, textLimit, hexStart, mimeType]);
+  }, [mode, bytes, textLimit, hexStart, mimeType, t]);
 
-  if (bytes.length === 0) return <p className="muted repeater-pad">The response has no body.</p>;
+  if (bytes.length === 0) return <p className="muted repeater-pad">{t('repeater.resp.noBody')}</p>;
 
   return (
     <div className="repeater-body">
       <div className="repeater-body-bar">
-        <div className="tab-strip" role="tablist" aria-label="Body view" onKeyDown={onTablistKeyDown}>
+        <div className="tab-strip" role="tablist" aria-label={t('repeater.resp.bodyAria')} onKeyDown={onTablistKeyDown}>
           {(['raw', 'pretty', 'hex'] as const).map(key => (
             <button
               key={key}
@@ -101,13 +104,13 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
               className={`tab-btn ${mode === key ? 'is-active' : ''}`}
               onClick={() => setMode(key)}
             >
-              {key === 'raw' ? 'Raw' : key === 'pretty' ? 'Pretty' : 'Hex'}
+              {t(`inspector.tab.${key}`)}
             </button>
           ))}
         </div>
         <span className="muted">
           {formatBytes(bytes.length)}
-          {!text && ' · binary'}
+          {!text && t('repeater.resp.binary')}
         </span>
       </div>
       {view.note && <p className="muted repeater-pad">{view.note}</p>}
@@ -115,7 +118,11 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
       {view.window && (view.window.start > 0 || view.window.end < view.window.total) && (
         <div className="repeater-more">
           <span className="muted">
-            Bytes {view.window.start}–{view.window.end - 1} of {view.window.total}.
+            {t('repeater.resp.hexRange', {
+              start: view.window.start,
+              end: view.window.end - 1,
+              total: view.window.total,
+            })}
           </span>
           <button
             type="button"
@@ -123,7 +130,7 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
             disabled={view.window.start === 0}
             onClick={() => setHexStart(Math.max(0, view.window!.start - HEX_WINDOW_BYTES))}
           >
-            Previous {formatBytes(HEX_WINDOW_BYTES)}
+            {t('repeater.resp.hexPrev', { size: formatBytes(HEX_WINDOW_BYTES) })}
           </button>
           <button
             type="button"
@@ -131,19 +138,19 @@ function BodyView({ bytes, mimeType }: { bytes: Uint8Array; mimeType: string }) 
             disabled={view.window.end >= view.window.total}
             onClick={() => setHexStart(view.window!.end)}
           >
-            Next {formatBytes(HEX_WINDOW_BYTES)}
+            {t('repeater.resp.hexNext', { size: formatBytes(HEX_WINDOW_BYTES) })}
           </button>
         </div>
       )}
       {view.hidden > 0 && (
         <div className="repeater-more">
-          <span className="muted">{formatBytes(view.hidden)} not shown.</span>
+          <span className="muted">{t('repeater.resp.notShown', { size: formatBytes(view.hidden) })}</span>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => setTextLimit(prev => nextDisplayLimit(prev, bytes.length, DISPLAY_CAP))}
           >
-            Show more
+            {t('repeater.resp.showMore')}
           </button>
         </div>
       )}
@@ -165,9 +172,10 @@ function SetCookieList({ values }: { values: string[] }) {
 }
 
 export function ResponseView({ run }: { run: RepeaterRun }) {
-  const label = runStatusLabel(run);
+  const { t, locale } = useI18n();
+  const label = localizeRunStatus(run, t);
   const response = run.response;
-  const notes = responseNotes(run);
+  const notes = localizeResponseNotes(run, t);
   const mimeType = response ? getHeader(response.headers, 'content-type') ?? '' : '';
   const hasSetCookieHeader = response?.headers.some(h => h.name.toLowerCase() === 'set-cookie') ?? false;
   const extraCookies = response && !hasSetCookieHeader ? response.setCookie ?? [] : [];
@@ -180,7 +188,7 @@ export function ResponseView({ run }: { run: RepeaterRun }) {
         <span className="mono muted truncate" title={`${run.method} ${run.url}`}>{run.method} {run.url}</span>
       </div>
       <div className="repeater-meta muted">
-        <span>Sent {formatDateTime(run.startedAt ?? run.createdAt)}</span>
+        <span>{t('repeater.resp.sentAt', { time: formatDateTime(run.startedAt ?? run.createdAt) })}</span>
         {run.startedAt !== undefined && run.endedAt !== undefined && (
           <span>{formatDuration(run.startedAt, run.endedAt)}</span>
         )}
@@ -199,9 +207,9 @@ export function ResponseView({ run }: { run: RepeaterRun }) {
           {run.lintIssues.map((issue, index) => (
             <li key={`${issue.code}-${index}`}>
               <span className={`badge ${issue.severity === 'error' ? 'badge-danger' : issue.severity === 'warning' ? 'badge-warn' : 'badge-info'}`}>
-                {issue.severity}
+                {t(`repeater.sev.${issue.severity}`)}
               </span>
-              <span>{issue.message}</span>
+              <span>{translateLintIssue(issue, locale)}</span>
               <span className="mono muted repeater-issue-code">{issue.code}</span>
             </li>
           ))}
@@ -215,11 +223,13 @@ export function ResponseView({ run }: { run: RepeaterRun }) {
           ))}
           <section>
             <header className="repeater-section-head">
-              <h3>Headers</h3>
-              <span className="muted">{headersSourceLabel(response.headersSource)}</span>
+              <h3>{t('repeater.resp.headers')}</h3>
+              <span className="muted">
+                {t(response.headersSource === 'webRequest' ? 'repeater.resp.srcWebRequest' : 'repeater.resp.srcFetch')}
+              </span>
             </header>
             {response.headers.length === 0 && extraCookies.length === 0 ? (
-              <p className="muted repeater-pad">No response headers were reported.</p>
+              <p className="muted repeater-pad">{t('repeater.resp.noHeaders')}</p>
             ) : (
               <table className="repeater-headers">
                 <tbody>
@@ -236,15 +246,15 @@ export function ResponseView({ run }: { run: RepeaterRun }) {
           </section>
           <section>
             <header className="repeater-section-head">
-              <h3>Body</h3>
+              <h3>{t('repeater.resp.body')}</h3>
               {mimeType && <span className="muted mono truncate">{mimeType}</span>}
             </header>
             {response.body !== undefined ? (
               <BodyView key={run.id} bytes={response.body} mimeType={mimeType} />
             ) : response.bodyState === 'none' ? (
-              <p className="muted repeater-pad">The response has no body.</p>
+              <p className="muted repeater-pad">{t('repeater.resp.noBody')}</p>
             ) : (
-              <p className="muted repeater-pad">The body is not available for this response.</p>
+              <p className="muted repeater-pad">{t('repeater.resp.unavailBody')}</p>
             )}
           </section>
         </>
@@ -254,6 +264,7 @@ export function ResponseView({ run }: { run: RepeaterRun }) {
 }
 
 export function SentHeaders({ run }: { run: RepeaterRun }) {
+  const { t } = useI18n();
   // Header names are case-insensitive, so both sides are compared with lower-case names.
   const typed = useMemo(() => typedHeaderBlock(run.requestRaw, { lowercaseNames: true }), [run.requestRaw]);
   const diff = useMemo(
@@ -265,25 +276,24 @@ export function SentHeaders({ run }: { run: RepeaterRun }) {
   return (
     <div className="repeater-sent">
       <header className="repeater-section-head">
-        <h3>Sent headers as reported by Chrome</h3>
-        <span className="muted">Typed on the left, reported by webRequest on the right; header names shown in lower case</span>
+        <h3>{t('repeater.sent.title')}</h3>
+        <span className="muted">{t('repeater.sent.subtitle')}</span>
       </header>
       {typed === null && (
         <div className="repeater-banner repeater-banner-warn">
-          The typed request of this run no longer parses, so every reported header shows as an addition.
+          {t('repeater.sent.unparsed')}
         </div>
       )}
       {diff === null ? (
         <p className="muted repeater-pad">
-          Chrome did not report sent headers for this run. They are only available after a request was sent.
+          {t('repeater.sent.unavailable')}
         </p>
       ) : (
         <>
           <p className="muted repeater-pad">
-            Lines starting with <span className="mono">-</span> were typed but not reported;{' '}
-            <span className="mono">+</span> lines were added or changed by Chrome.
+            {t('repeater.sent.legend')}
           </p>
-          <DiffView ops={diff.ops} truncated={diff.truncated} coarse={diff.coarse} context={1000} emptyText="No headers." />
+          <DiffView ops={diff.ops} truncated={diff.truncated} coarse={diff.coarse} context={1000} emptyText={t('repeater.sent.empty')} />
         </>
       )}
     </div>

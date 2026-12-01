@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
+import { useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { saveSettings } from '../lib/settings';
 import { hasEmptyScopeHost, ScopeEditor } from './ScopeEditor';
@@ -7,6 +8,7 @@ import { hasEmptyScopeHost, ScopeEditor } from './ScopeEditor';
 const MIB = 1024 * 1024;
 
 const ALL_SETTINGS_KEYS: readonly (keyof Settings)[] = [
+  'language',
   'scope',
   'bodiesOnlyInScope',
   'bodyMimeAllowlist',
@@ -48,6 +50,7 @@ function parsePositiveInt(raw: string, fallback: number): number {
 
 export function SettingsView(props: SettingsViewProps) {
   const { settings, settingsLoaded = true, onSaved } = props;
+  const { t, locale } = useI18n();
 
   const [draft, setDraft] = useState<Settings>(() => mergeSettings(settings));
   const [mimeText, setMimeText] = useState(() => settings.bodyMimeAllowlist.join('\n'));
@@ -121,7 +124,7 @@ export function SettingsView(props: SettingsViewProps) {
     if (dirtyFields.has('scope') && hasEmptyScopeHost(draft.scope)) {
       setStatusMessage({
         kind: 'error',
-        text: 'Each scope rule must include a host pattern. Fill in or remove empty scope rules before saving.',
+        text: t('settings.err.emptyHost'),
       });
       return;
     }
@@ -157,13 +160,13 @@ export function SettingsView(props: SettingsViewProps) {
       onSaved(saved);
       setStatusMessage(
         warning
-          ? { kind: 'warn', text: `Settings saved locally, but service worker notify returned: ${warning}` }
-          : { kind: 'ok', text: 'Settings saved and applied.' },
+          ? { kind: 'warn', text: t('settings.savedWarn', { warning }) }
+          : { kind: 'ok', text: t('settings.saved') },
       );
     } catch (err) {
       setStatusMessage({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to save settings.',
+        text: err instanceof Error ? err.message : t('settings.err.save'),
       });
     } finally {
       setSaving(false);
@@ -173,22 +176,22 @@ export function SettingsView(props: SettingsViewProps) {
   const handleResetDefaults = () => {
     syncFromSettings(mergeSettings(DEFAULT_SETTINGS), false);
     setDirtyFields(new Set(ALL_SETTINGS_KEYS));
-    setStatusMessage({ kind: 'warn', text: 'Loaded default values. Click Save settings to apply.' });
+    setStatusMessage({ kind: 'warn', text: t('settings.defaultsLoaded') });
   };
 
   return (
     <form className="settings-view" onSubmit={handleSubmit}>
       <div className="settings-header">
         <div>
-          <h2>Settings</h2>
-          <p className="muted">All settings are stored locally in chrome.storage.local. No external network calls.</p>
+          <h2>{t('settings.title')}</h2>
+          <p className="muted">{t('settings.subtitle')}</p>
         </div>
         <div className="settings-header-actions">
           <button type="button" className="btn" onClick={handleResetDefaults} disabled={saving || !settingsLoaded}>
-            Reset defaults
+            {t('settings.resetDefaults')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving || !settingsLoaded}>
-            {!settingsLoaded ? 'Loading...' : saving ? 'Saving...' : 'Save settings'}
+            {!settingsLoaded ? t('settings.loading') : saving ? t('settings.saving') : t('settings.save')}
           </button>
         </div>
       </div>
@@ -209,7 +212,30 @@ export function SettingsView(props: SettingsViewProps) {
       )}
 
       <section className="settings-card">
-        <h3>Target Scope</h3>
+        <h3>{t('settings.lang.title')}</h3>
+        <div className="settings-grid">
+          <label className="settings-field">
+            <span>{t('settings.lang.label')}</span>
+            <select
+              className="input"
+              value={draft.language}
+              onChange={e => {
+                const next = e.target.value as LanguageSetting;
+                setDraft(prev => ({ ...prev, language: next }));
+                markDirty('language');
+              }}
+            >
+              <option value="auto">{t('settings.lang.auto', { resolved: locale.toUpperCase() })}</option>
+              <option value="en">{t('settings.lang.en')}</option>
+              <option value="ru">{t('settings.lang.ru')}</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted" style={{ marginTop: 8 }}>{t('settings.lang.hint')}</p>
+      </section>
+
+      <section className="settings-card">
+        <h3>{t('settings.scope.title')}</h3>
         <ScopeEditor
           scope={draft.scope}
           onChange={scope => {
@@ -220,7 +246,7 @@ export function SettingsView(props: SettingsViewProps) {
       </section>
 
       <section className="settings-card">
-        <h3>Body Capture Limits</h3>
+        <h3>{t('settings.bodies.title')}</h3>
         <div className="settings-grid">
           <label className="settings-field settings-field-check">
             <input
@@ -231,11 +257,11 @@ export function SettingsView(props: SettingsViewProps) {
                 markDirty('bodiesOnlyInScope');
               }}
             />
-            <span>Capture bodies only for in-scope URLs</span>
+            <span>{t('settings.bodies.onlyInScope')}</span>
           </label>
 
           <label className="settings-field">
-            <span>Max body size (MiB) — {formatBytes(parsePositiveMiB(maxBodyMiB, draft.maxBodyBytes))}</span>
+            <span>{t('settings.bodies.maxSize', { size: formatBytes(parsePositiveMiB(maxBodyMiB, draft.maxBodyBytes)) })}</span>
             <input
               type="number"
               step="0.5"
@@ -250,7 +276,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>Body transfer memory budget (MiB) — {formatBytes(parsePositiveMiB(bodyBudgetMiB, draft.bodyBudgetBytes))}</span>
+            <span>{t('settings.bodies.budget', { size: formatBytes(parsePositiveMiB(bodyBudgetMiB, draft.bodyBudgetBytes)) })}</span>
             <input
               type="number"
               step="1"
@@ -265,7 +291,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>Max concurrent body reads</span>
+            <span>{t('settings.bodies.concurrent')}</span>
             <input
               type="number"
               min="1"
@@ -284,7 +310,7 @@ export function SettingsView(props: SettingsViewProps) {
         </div>
 
         <label className="settings-field settings-field-full">
-          <span>Body MIME allowlist (one glob per line, e.g. text/*, application/json)</span>
+          <span>{t('settings.bodies.mimeAllowlist')}</span>
           <textarea
             className="input mono mime-textarea"
             rows={5}
@@ -298,10 +324,10 @@ export function SettingsView(props: SettingsViewProps) {
       </section>
 
       <section className="settings-card">
-        <h3>Storage &amp; Retention</h3>
+        <h3>{t('settings.storage.title')}</h3>
         <div className="settings-grid">
           <label className="settings-field">
-            <span>Max exchanges stored</span>
+            <span>{t('settings.storage.maxExchanges')}</span>
             <input
               type="number"
               min="100"
@@ -319,7 +345,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>Max body store size (MiB) — {formatBytes(parsePositiveMiB(maxBodyStoreMiB, draft.maxBodyStoreBytes))}</span>
+            <span>{t('settings.storage.maxBodyStore', { size: formatBytes(parsePositiveMiB(maxBodyStoreMiB, draft.maxBodyStoreBytes)) })}</span>
             <input
               type="number"
               min="1"
@@ -334,7 +360,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>Metadata retention (days)</span>
+            <span>{t('settings.storage.retentionDays')}</span>
             <input
               type="number"
               min="1"
@@ -351,7 +377,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>CDP per-resource buffer (MiB) — {formatBytes(parsePositiveMiB(cdpResourceMiB, draft.cdpMaxResourceBufferSize))}</span>
+            <span>{t('settings.storage.cdpResource', { size: formatBytes(parsePositiveMiB(cdpResourceMiB, draft.cdpMaxResourceBufferSize)) })}</span>
             <input
               type="number"
               min="1"
@@ -365,7 +391,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>CDP total buffer (MiB) — {formatBytes(parsePositiveMiB(cdpTotalMiB, draft.cdpMaxTotalBufferSize))}</span>
+            <span>{t('settings.storage.cdpTotal', { size: formatBytes(parsePositiveMiB(cdpTotalMiB, draft.cdpMaxTotalBufferSize)) })}</span>
             <input
               type="number"
               min="1"
@@ -381,10 +407,10 @@ export function SettingsView(props: SettingsViewProps) {
       </section>
 
       <section className="settings-card">
-        <h3>Search &amp; Export</h3>
+        <h3>{t('settings.searchExport.title')}</h3>
         <div className="settings-grid">
           <label className="settings-field">
-            <span>Search max bytes per body (MiB) — {formatBytes(parsePositiveMiB(searchPerBodyMiB, draft.searchMaxBytesPerBody))}</span>
+            <span>{t('settings.searchExport.perBody', { size: formatBytes(parsePositiveMiB(searchPerBodyMiB, draft.searchMaxBytesPerBody)) })}</span>
             <input
               type="number"
               step="0.25"
@@ -399,7 +425,7 @@ export function SettingsView(props: SettingsViewProps) {
           </label>
 
           <label className="settings-field">
-            <span>Search max total bytes (MiB) — {formatBytes(parsePositiveMiB(searchTotalMiB, draft.searchMaxTotalBytes))}</span>
+            <span>{t('settings.searchExport.total', { size: formatBytes(parsePositiveMiB(searchTotalMiB, draft.searchMaxTotalBytes)) })}</span>
             <input
               type="number"
               step="1"
@@ -422,7 +448,7 @@ export function SettingsView(props: SettingsViewProps) {
                 markDirty('redactExportsByDefault');
               }}
             />
-            <span>Redact secrets in HAR/JSON exports by default</span>
+            <span>{t('settings.searchExport.redactDefault')}</span>
           </label>
         </div>
       </section>

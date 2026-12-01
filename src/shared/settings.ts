@@ -1,7 +1,10 @@
 import { deepFreeze } from '../core/freeze';
 import { EMPTY_SCOPE, type Scope, type ScopeRule } from '../core/scope';
 
+export type LanguageSetting = 'auto' | 'en' | 'ru';
+
 export interface Settings {
+  language: LanguageSetting;
   scope: Scope;
   bodiesOnlyInScope: boolean;
   bodyMimeAllowlist: string[];
@@ -22,6 +25,7 @@ export const SETTINGS_STORAGE_KEY = 'settings';
 const GiB = 1024 * MiB;
 /** Deeply frozen shared defaults: mergeSettings() returns fresh, mutable copies. */
 export const DEFAULT_SETTINGS: Settings = deepFreeze({
+  language: 'auto',
   scope: EMPTY_SCOPE,
   bodiesOnlyInScope: true,
   bodyMimeAllowlist: [
@@ -92,6 +96,9 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
       ? p.bodyMimeAllowlist.filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim().toLowerCase())
       : [...DEFAULT_SETTINGS.bodyMimeAllowlist],
   };
+  if (p.language === 'auto' || p.language === 'en' || p.language === 'ru') {
+    settings.language = p.language;
+  }
   for (const key of ['bodiesOnlyInScope', 'redactExportsByDefault'] as const) {
     if (typeof p[key] === 'boolean') settings[key] = p[key];
   }

@@ -3,6 +3,7 @@ import { listExchangesPage, listRecordings } from '../../shared/db';
 import type { PortMessage, TabCaptureState } from '../../shared/messages';
 import type { Recording } from '../../shared/model';
 import type { Settings } from '../../shared/settings';
+import { useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { connectHistoryPort, sendMessage } from '../lib/runtime';
 import { createSearchWorker } from '../search/client';
@@ -38,6 +39,7 @@ export interface HistoryViewProps {
 
 export function HistoryView(props: HistoryViewProps) {
   const { settings, onCaptureStateChange, onStorageChanged } = props;
+  const { t } = useI18n();
 
   const [storeState, setStoreState] = useState<HistoryStoreState>(() => createHistoryStoreState());
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -646,7 +648,7 @@ export function HistoryView(props: HistoryViewProps) {
     setExporting(true);
     setToolbarError(null);
     const ids = filteredRows.map(row => row.id);
-    setExportStatus(`Exporting 0 / ${ids.length}...`);
+    setExportStatus(t('history.toolbar.exportProgress', { done: 0, total: ids.length }));
     try {
       const bytes = await exportFilteredHistory({
         format,
@@ -655,12 +657,12 @@ export function HistoryView(props: HistoryViewProps) {
         includeBodies,
         onProgress: (done, total) => {
           if (mountedRef.current && (done === total || done % 25 === 0)) {
-            setExportStatus(`Exporting ${done} / ${total}...`);
+            setExportStatus(t('history.toolbar.exportProgress', { done, total }));
           }
         },
       });
       if (!mountedRef.current) return;
-      setExportStatus(`Exported ${format.toUpperCase()} (${formatBytes(bytes)})`);
+      setExportStatus(t('history.toolbar.exportDone', { format: format.toUpperCase(), size: formatBytes(bytes) }));
       exportStatusTimerRef.current = setTimeout(() => {
         exportStatusTimerRef.current = null;
         if (mountedRef.current) {
@@ -669,7 +671,7 @@ export function HistoryView(props: HistoryViewProps) {
       }, 4000);
     } catch (err) {
       if (mountedRef.current) {
-        setToolbarError(err instanceof Error ? err.message : 'Export failed.');
+        setToolbarError(err instanceof Error ? err.message : t('history.toolbar.exportFailed'));
         setExportStatus(null);
       }
     } finally {
@@ -711,8 +713,8 @@ export function HistoryView(props: HistoryViewProps) {
       <div className="history-toolbar">
         <div className="toolbar-group">
           <span className="toolbar-count mono">
-            {filteredRows.length} / {summaries.length} rows
-            {loadingInitial ? ' (loading...)' : ''}
+            {t('history.toolbar.rows', { filtered: filteredRows.length, total: summaries.length })}
+            {loadingInitial ? t('history.toolbar.loading') : ''}
           </span>
           <button
             type="button"
@@ -723,7 +725,7 @@ export function HistoryView(props: HistoryViewProps) {
               if (next) void refreshRecordings();
             }}
           >
-            Recordings ({recordings.length})
+            {t('history.toolbar.recordings', { count: recordings.length })}
           </button>
 
           {!confirmClear ? (
@@ -732,18 +734,18 @@ export function HistoryView(props: HistoryViewProps) {
               className="btn btn-sm btn-danger-outline"
               onClick={() => setConfirmClear(true)}
             >
-              Clear history
+              {t('history.toolbar.clear')}
             </button>
           ) : (
             <span className="confirm-inline">
-              <span>Clear all history & bodies?</span>
+              <span>{t('history.toolbar.clearConfirm')}</span>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 disabled={clearing}
                 onClick={() => void handleConfirmClear()}
               >
-                {clearing ? 'Clearing...' : 'Confirm'}
+                {clearing ? t('history.toolbar.clearing') : t('common.confirm')}
               </button>
               <button
                 type="button"
@@ -751,14 +753,14 @@ export function HistoryView(props: HistoryViewProps) {
                 disabled={clearing}
                 onClick={() => setConfirmClear(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             </span>
           )}
         </div>
 
         <div className="toolbar-group toolbar-export">
-          <label className="checkbox-inline" title="Mask Authorization, Cookie, Set-Cookie, tokens, and password fields on export">
+          <label className="checkbox-inline" title={t('history.toolbar.redactTitle')}>
             <input
               type="checkbox"
               checked={redactExport}
@@ -767,7 +769,7 @@ export function HistoryView(props: HistoryViewProps) {
                 setRedactExport(e.target.checked);
               }}
             />
-            <span>Redact secrets</span>
+            <span>{t('history.toolbar.redact')}</span>
           </label>
           <label className="checkbox-inline">
             <input
@@ -775,7 +777,7 @@ export function HistoryView(props: HistoryViewProps) {
               checked={includeBodies}
               onChange={e => setIncludeBodies(e.target.checked)}
             />
-            <span>Include bodies</span>
+            <span>{t('history.toolbar.includeBodies')}</span>
           </label>
           <button
             type="button"
@@ -783,7 +785,7 @@ export function HistoryView(props: HistoryViewProps) {
             disabled={exporting || filteredRows.length === 0}
             onClick={() => void handleExport('har')}
           >
-            Export HAR
+            {t('history.toolbar.exportHar')}
           </button>
           <button
             type="button"
@@ -791,7 +793,7 @@ export function HistoryView(props: HistoryViewProps) {
             disabled={exporting || filteredRows.length === 0}
             onClick={() => void handleExport('json')}
           >
-            Export JSON
+            {t('history.toolbar.exportJson')}
           </button>
           {exportStatus && <span className="badge badge-info">{exportStatus}</span>}
         </div>
@@ -799,7 +801,7 @@ export function HistoryView(props: HistoryViewProps) {
 
       {!redactExport && (
         <div className="warning-banner" role="alert">
-          Warning: Redact secrets is OFF. Exported HAR/JSON files will include raw cookies, Authorization headers, tokens, and credentials.
+          {t('history.toolbar.redactOffWarn')}
         </div>
       )}
 
@@ -807,7 +809,7 @@ export function HistoryView(props: HistoryViewProps) {
         <div className="error-banner" role="alert">
           <span>{toolbarError}</span>
           <button type="button" className="btn btn-xs" onClick={() => setToolbarError(null)}>
-            Dismiss
+            {t('common.dismiss')}
           </button>
         </div>
       )}

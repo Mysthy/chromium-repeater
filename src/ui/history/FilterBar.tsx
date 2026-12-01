@@ -1,5 +1,7 @@
 import type { FormEvent } from 'react';
 import type { CaptureSource, ExchangeFlag } from '../../shared/model';
+import { useI18n } from '../i18n';
+import { localizeFlagMeta } from '../i18n/historyHelpers';
 import { formatBytes } from '../lib/format';
 import type { SearchStats } from '../search/protocol';
 import {
@@ -12,7 +14,6 @@ import {
   type MimeCategory,
   type StatusClass,
 } from './filter';
-import { FLAG_META } from './raw';
 
 export interface FilterBarProps {
   filter: HistoryFilter;
@@ -54,6 +55,7 @@ export function FilterBar(props: FilterBarProps) {
     onSearchCancel,
     onSearchClear,
   } = props;
+  const { t } = useI18n();
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -63,7 +65,7 @@ export function FilterBar(props: FilterBarProps) {
   const active = isFilterActive(filter);
 
   return (
-    <section className="filter-bar" aria-label="History filters and text search">
+    <section className="filter-bar" aria-label={t('filter.aria')}>
       <div className="filter-row filter-row-primary">
         <form className="search-form" onSubmit={handleSubmit}>
           <input
@@ -71,28 +73,28 @@ export function FilterBar(props: FilterBarProps) {
             className="input search-input"
             value={searchText}
             onChange={e => onSearchTextChange(e.target.value)}
-            placeholder="Search URL, headers, bodies..."
-            aria-label="Search text"
+            placeholder={t('filter.searchPlaceholder')}
+            aria-label={t('filter.searchAria')}
           />
-          <label className="checkbox-inline" title="Interpret search query as a regular expression">
+          <label className="checkbox-inline" title={t('filter.regexTitle')}>
             <input
               type="checkbox"
               checked={searchRegex}
               onChange={e => onSearchRegexChange(e.target.checked)}
             />
-            <span>Regex</span>
+            <span>{t('filter.regex')}</span>
           </label>
           <button type="submit" className="btn btn-primary btn-sm" disabled={!searchText.trim()}>
-            Search
+            {t('filter.search')}
           </button>
           {searchRunning && (
             <button type="button" className="btn btn-danger btn-sm" onClick={onSearchCancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
           )}
           {(searchMatchCount !== null || searchError || searchText) && (
             <button type="button" className="btn btn-sm" onClick={onSearchClear}>
-              Clear
+              {t('filter.clear')}
             </button>
           )}
         </form>
@@ -104,19 +106,19 @@ export function FilterBar(props: FilterBarProps) {
               checked={filter.inScopeOnly}
               onChange={e => onChangeFilter({ ...filter, inScopeOnly: e.target.checked })}
             />
-            <span>In scope only</span>
+            <span>{t('filter.inScopeOnly')}</span>
           </label>
           <input
             type="text"
             className="input host-input"
             value={filter.hostContains}
             onChange={e => onChangeFilter({ ...filter, hostContains: e.target.value })}
-            placeholder="Host contains..."
-            aria-label="Filter by host"
+            placeholder={t('filter.hostPlaceholder')}
+            aria-label={t('filter.hostAria')}
           />
           {active && (
             <button type="button" className="btn btn-sm" onClick={onResetFilter}>
-              Reset filters
+              {t('filter.reset')}
             </button>
           )}
         </div>
@@ -124,35 +126,43 @@ export function FilterBar(props: FilterBarProps) {
 
       {(searchRunning || searchStats || searchError || searchMatchCount !== null) && (
         <div className="search-status-row" role="status">
-          {searchError && <span className="badge badge-danger">Search error: {searchError}</span>}
+          {searchError && <span className="badge badge-danger">{t('filter.searchError', { error: searchError })}</span>}
           {searchRunning && (
             <span className="badge badge-info">
-              Searching{searchStats ? ` (${formatBytes(searchStats.scannedBytes)} scanned)` : '...'}
+              {searchStats
+                ? t('filter.searchingScanned', { bytes: formatBytes(searchStats.scannedBytes) })
+                : t('filter.searching')}
             </span>
           )}
           {searchMatchCount !== null && (!searchRunning || searchMatchCount > 0) && (
             <span className="badge badge-muted">
-              {searchMatchCount} match{searchMatchCount === 1 ? '' : 'es'} ({searchLoadedMatchCount ?? 0} loaded)
-              {!searchRunning && searchStats ? ` · ${formatBytes(searchStats.scannedBytes)} scanned` : ''}
+              {t('filter.matches', {
+                count: searchMatchCount,
+                label: searchMatchCount === 1 ? t('filter.matchSingular') : t('filter.matchPlural'),
+                loaded: searchLoadedMatchCount ?? 0,
+              })}
+              {!searchRunning && searchStats
+                ? t('filter.matchesScanned', { bytes: formatBytes(searchStats.scannedBytes) })
+                : ''}
             </span>
           )}
           {searchStats && searchStats.skippedBodies > 0 && (
             <span
               className="badge badge-warn"
-              title="Bodies exceeding the per-body or total search byte limit were truncated or skipped."
+              title={t('filter.skippedTitle')}
             >
-              {searchStats.skippedBodies} large bodies skipped
+              {t('filter.skippedCount', { count: searchStats.skippedBodies })}
             </span>
           )}
           {searchStats && searchStats.truncated && searchStats.skippedBodies === 0 && (
-            <span className="badge badge-warn">Search byte limit reached</span>
+            <span className="badge badge-warn">{t('filter.byteLimit')}</span>
           )}
         </div>
       )}
 
       <div className="filter-row filter-row-facets">
         <div className="facet-group">
-          <span className="facet-label">Method</span>
+          <span className="facet-label">{t('filter.facet.method')}</span>
           {COMMON_METHODS.map(method => {
             const on = filter.methods.includes(method);
             return (
@@ -169,7 +179,7 @@ export function FilterBar(props: FilterBarProps) {
         </div>
 
         <div className="facet-group">
-          <span className="facet-label">Status</span>
+          <span className="facet-label">{t('filter.facet.status')}</span>
           {ALL_STATUS_CLASSES.map((status: StatusClass) => {
             const on = filter.statusClasses.includes(status);
             return (
@@ -188,7 +198,7 @@ export function FilterBar(props: FilterBarProps) {
         </div>
 
         <div className="facet-group">
-          <span className="facet-label">MIME</span>
+          <span className="facet-label">{t('filter.facet.mime')}</span>
           {ALL_MIME_CATEGORIES.map((mime: MimeCategory) => {
             const on = filter.mimeCategories.includes(mime);
             return (
@@ -207,7 +217,7 @@ export function FilterBar(props: FilterBarProps) {
         </div>
 
         <div className="facet-group">
-          <span className="facet-label">Source</span>
+          <span className="facet-label">{t('filter.facet.source')}</span>
           {(['cdp', 'webRequest'] as readonly CaptureSource[]).map(source => {
             const on = filter.sources.includes(source);
             return (
@@ -224,10 +234,10 @@ export function FilterBar(props: FilterBarProps) {
         </div>
 
         <div className="facet-group">
-          <span className="facet-label">Flags</span>
+          <span className="facet-label">{t('filter.facet.flags')}</span>
           {ALL_FLAGS.map((flag: ExchangeFlag) => {
             const on = filter.flags.includes(flag);
-            const meta = FLAG_META[flag];
+            const meta = localizeFlagMeta(flag, t);
             return (
               <button
                 key={flag}

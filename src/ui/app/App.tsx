@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
-import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
 import { HistoryView } from '../history/HistoryView';
+import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
-import { loadSettings, subscribeSettings } from '../lib/settings';
+import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
 import { RepeaterPanel } from '../repeater/RepeaterPanel';
 import { SettingsView } from '../settings/SettingsView';
 import { onOpenRepeaterTab } from './events';
@@ -18,13 +19,25 @@ interface StorageStatus {
   quota?: number;
 }
 
-export function App() {
+interface AppShellProps {
+  settings: Settings;
+  settingsLoaded: boolean;
+  onSettingsChange: (next: Settings) => void;
+  captureTabs: TabCaptureState[];
+  onCaptureTabsChange: (tabs: TabCaptureState[]) => void;
+}
+
+function AppShell({
+  settings,
+  settingsLoaded,
+  onSettingsChange,
+  captureTabs,
+  onCaptureTabsChange,
+}: AppShellProps) {
+  const { t } = useI18n();
   const [view, setView] = useState<AppView>('history');
   const [focusTabId, setFocusTabId] = useState<string | undefined>(undefined);
   const [repeaterNote, setRepeaterNote] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [captureTabs, setCaptureTabs] = useState<TabCaptureState[]>([]);
   const [storage, setStorage] = useState<StorageStatus>({
     supported: typeof navigator !== 'undefined' && Boolean(navigator.storage),
     persisted: false,
@@ -59,28 +72,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
     void refreshStorageStatus(true);
-    void loadSettings().then(loaded => {
-      if (!active) return;
-      setSettings(loaded);
-      setSettingsLoaded(true);
-    });
-    void sendMessage('capture/state').then(res => {
-      if (active && res.ok) setCaptureTabs(res.tabs);
-    });
-    const unsubSettings = subscribeSettings(next => {
-      setSettings(next);
-      setSettingsLoaded(true);
-    });
     const unsubRepeater = onOpenRepeaterTab((repeaterTabId, note) => {
       setFocusTabId(repeaterTabId);
       setRepeaterNote(note ?? null);
       setView('repeater');
     });
     return () => {
-      active = false;
-      unsubSettings();
       unsubRepeater();
     };
   }, [refreshStorageStatus]);
@@ -89,26 +87,28 @@ export function App() {
     void refreshStorageStatus(false);
   }, [refreshStorageStatus]);
 
-  const activeCaptureTabs = captureTabs.filter(t => t.mode !== 'off');
-  const canceledTabs = captureTabs.filter(t => t.canceledByUser);
+  const activeCaptureTabs = captureTabs.filter(tab => tab.mode !== 'off');
+  const canceledTabs = captureTabs.filter(tab => tab.canceledByUser);
 
   const captureSummaryText = activeCaptureTabs.length === 0
-    ? 'Capture: Idle'
-    : `Recording: ${activeCaptureTabs.length} tab${activeCaptureTabs.length === 1 ? '' : 's'} (${
-        activeCaptureTabs.map(t => (t.mode === 'cdp' ? `T${t.tabId}:CDP` : `T${t.tabId}:WR`)).join(', ')
-      })`;
+    ? t('app.capture.idle')
+    : t('app.capture.recording', {
+        count: activeCaptureTabs.length,
+        tabsLabel: activeCaptureTabs.length === 1 ? t('app.capture.tabSingular') : t('app.capture.tabPlural'),
+        details: activeCaptureTabs.map(tab => (tab.mode === 'cdp' ? `T${tab.tabId}:CDP` : `T${tab.tabId}:WR`)).join(', '),
+      });
 
   return (
     <div className="app-shell">
       <header className="top-bar">
         <div className="top-bar-left">
           <span className="brand-title">Chromium Repeater</span>
-          <nav className="top-nav" aria-label="Main views">
+          <nav className="top-nav" aria-label={t('app.nav.aria')}>
             {(
               [
-                ['history', 'History'],
-                ['repeater', 'Repeater'],
-                ['settings', 'Settings'],
+                ['history', t('app.nav.history')],
+                ['repeater', t('app.nav.repeater')],
+                ['settings', t('app.nav.settings')],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -127,11 +127,7 @@ export function App() {
         <div className="top-bar-right">
           <div
             className={`status-pill ${activeCaptureTabs.length > 0 ? 'status-pill-live' : 'status-pill-idle'}`}
-            title={
-              canceledTabs.length > 0
-                ? 'Debugging was canceled from the infobar on one or more tabs.'
-                : captureSummaryText
-            }
+            title={canceledTabs.length > 0 ? t('app.capture.canceledTooltip') : captureSummaryText}
           >
             <span className="status-dot" />
             <span className="mono">{captureSummaryText}</span>
@@ -140,16 +136,22 @@ export function App() {
           <button
             type="button"
             className={`status-pill storage-pill ${storage.persisted ? 'status-pill-ok' : 'status-pill-warn'}`}
-            title="Click to refresh local IndexedDB storage usage estimate"
+            title={t('app.storage.tooltip')}
             onClick={() => void refreshStorageStatus(false)}
           >
             <span className="status-dot" />
             <span className="mono">
               {!storage.supported
-                ? 'Storage: N/A'
-                : `${storage.persisted ? 'Persisted' : 'Not persisted'} · ${formatBytes(storage.usage)} / ${formatBytes(storage.quota)}`}
+                ? t('app.storage.na')
+                : t('app.storage.summary', {
+                    status: storage.persisted ? t('app.storage.persisted') : t('app.storage.notPersisted'),
+                    usage: formatBytes(storage.usage),
+                    quota: formatBytes(storage.quota),
+                  })}
             </span>
           </button>
+
+          <LanguageToggle />
         </div>
       </header>
 
@@ -157,7 +159,7 @@ export function App() {
         <div className={view === 'history' ? 'view-slot is-visible' : 'view-slot is-hidden'}>
           <HistoryView
             settings={settings}
-            onCaptureStateChange={setCaptureTabs}
+            onCaptureStateChange={onCaptureTabsChange}
             onStorageChanged={handleStorageChanged}
           />
         </div>
@@ -167,7 +169,7 @@ export function App() {
               <div className="warning-banner" role="status">
                 <span>{repeaterNote}</span>
                 <button type="button" className="btn btn-xs" onClick={() => setRepeaterNote(null)}>
-                  Dismiss
+                  {t('common.dismiss')}
                 </button>
               </div>
             )}
@@ -176,10 +178,53 @@ export function App() {
         )}
         {view === 'settings' && (
           <div className="view-slot is-visible view-scroll">
-            <SettingsView settings={settings} settingsLoaded={settingsLoaded} onSaved={setSettings} />
+            <SettingsView settings={settings} settingsLoaded={settingsLoaded} onSaved={onSettingsChange} />
           </div>
         )}
       </main>
     </div>
+  );
+}
+
+export function App() {
+  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [captureTabs, setCaptureTabs] = useState<TabCaptureState[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void loadSettings().then(loaded => {
+      if (!active) return;
+      setSettings(loaded);
+      setSettingsLoaded(true);
+    });
+    void sendMessage('capture/state').then(res => {
+      if (active && res.ok) setCaptureTabs(res.tabs);
+    });
+    const unsubSettings = subscribeSettings(next => {
+      setSettings(next);
+      setSettingsLoaded(true);
+    });
+    return () => {
+      active = false;
+      unsubSettings();
+    };
+  }, []);
+
+  const handleChangeLanguage = useCallback((language: LanguageSetting) => {
+    setSettings(prev => ({ ...prev, language }));
+    void saveSettings({ language }).then(({ settings: saved }) => setSettings(saved));
+  }, []);
+
+  return (
+    <I18nProvider language={settings.language} onChangeLanguage={handleChangeLanguage}>
+      <AppShell
+        settings={settings}
+        settingsLoaded={settingsLoaded}
+        onSettingsChange={setSettings}
+        captureTabs={captureTabs}
+        onCaptureTabsChange={setCaptureTabs}
+      />
+    </I18nProvider>
   );
 }

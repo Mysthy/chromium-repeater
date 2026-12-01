@@ -1,11 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ExchangeSummary } from '../../shared/model';
+import { useI18n } from '../i18n';
+import { localizeFlagMeta } from '../i18n/historyHelpers';
 import {
   formatBytes,
   formatDateTime,
-  formatGapBandLabel,
-  formatGapRangeDateTime,
   formatPathAndQuery,
   formatTime,
   getGapInfo,
@@ -29,6 +29,7 @@ const MAX_CONSECUTIVE_AUTO_LOADS = 3;
 
 export function HistoryGrid(props: HistoryGridProps) {
   const { rows, selectedId, onSelect, hasMore, loadingMore, onLoadMore, filterKey = '' } = props;
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevRowsRef = useRef<readonly ExchangeSummary[]>(rows);
   const prevFilterKeyRef = useRef<string>(filterKey);
@@ -148,17 +149,17 @@ export function HistoryGrid(props: HistoryGridProps) {
     <div className="history-grid-wrapper">
       <div className="history-grid-header" role="row">
         <span className="col-num">#</span>
-        <span className="col-time">Time</span>
-        <span className="col-tab">Tab</span>
-        <span className="col-method">Method</span>
-        <span className="col-host">Host</span>
-        <span className="col-path">Path + Query</span>
-        <span className="col-status">Status</span>
-        <span className="col-mime">MIME</span>
-        <span className="col-size">Size</span>
-        <span className="col-source">Src</span>
-        <span className="col-flags">Flags</span>
-        <span className="col-body">Body</span>
+        <span className="col-time">{t('grid.col.time')}</span>
+        <span className="col-tab">{t('grid.col.tab')}</span>
+        <span className="col-method">{t('grid.col.method')}</span>
+        <span className="col-host">{t('grid.col.host')}</span>
+        <span className="col-path">{t('grid.col.path')}</span>
+        <span className="col-status">{t('grid.col.status')}</span>
+        <span className="col-mime">{t('grid.col.mime')}</span>
+        <span className="col-size">{t('grid.col.size')}</span>
+        <span className="col-source">{t('grid.col.src')}</span>
+        <span className="col-flags">{t('grid.col.flags')}</span>
+        <span className="col-body">{t('grid.col.body')}</span>
       </div>
 
       <div
@@ -166,13 +167,13 @@ export function HistoryGrid(props: HistoryGridProps) {
         className="history-grid-body"
         tabIndex={0}
         role="grid"
-        aria-label="HTTP History"
+        aria-label={t('grid.aria')}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
       >
         {rows.length === 0 ? (
           <div className="empty-state">
-            No HTTP exchanges match the current view. Start recording from the extension popup or adjust filters.
+            {t('grid.empty')}
           </div>
         ) : (
           <div
@@ -193,8 +194,12 @@ export function HistoryGrid(props: HistoryGridProps) {
 
               if (row.kind === 'capture-gap') {
                 const gap = getGapInfo(row);
-                const bandLabel = formatGapBandLabel(row);
-                const rangeTitle = formatGapRangeDateTime(gap);
+                const fromShort = formatTime(gap.from);
+                const toShort = gap.to !== undefined ? formatTime(gap.to) : t('grid.gapOngoing');
+                const bandLabel = t('grid.gapBand', { reason: gap.reason, from: fromShort, to: toShort });
+                const fromDt = formatDateTime(gap.from);
+                const toDt = gap.to !== undefined ? formatDateTime(gap.to) : t('grid.gapOngoing');
+                const rangeTitle = `${fromDt} - ${toDt}`;
                 return (
                   <div
                     key={row.id}
@@ -203,11 +208,11 @@ export function HistoryGrid(props: HistoryGridProps) {
                     className={`history-row history-row-gap ${isSelected ? 'is-selected' : ''}`}
                     style={style}
                     onClick={() => onSelect(row.id)}
-                    title={`Capture gap on tab ${row.tabId} (${row.source}): ${gap.reason} (${rangeTitle})`}
+                    title={t('grid.gapTitle', { tabId: row.tabId, source: row.source, reason: gap.reason, range: rangeTitle })}
                   >
                     <span className="gap-band-label">{bandLabel}</span>
                     <span className="gap-band-meta">
-                      tab {row.tabId} · {row.source === 'cdp' ? 'CDP' : 'WR'}
+                      {t('grid.gapTabMeta', { tabId: row.tabId, source: row.source === 'cdp' ? 'CDP' : 'WR' })}
                     </span>
                   </div>
                 );
@@ -247,7 +252,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                   </span>
                   <span
                     className={`col-status mono status-${statusClass}`}
-                    title={row.error || (showWireMarker ? `Wire status ${wireStatus ?? 304}` : undefined)}
+                    title={row.error || (showWireMarker ? t('grid.wireStatus', { status: wireStatus ?? 304 }) : undefined)}
                   >
                     {statusClass === 'failed' ? (
                       'ERR'
@@ -255,7 +260,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                       <>
                         <span>{row.status}</span>
                         {showWireMarker && (
-                          <span className="wire-304-marker" title={`Wire status ${wireStatus ?? 304}`}>
+                          <span className="wire-304-marker" title={t('grid.wireStatus', { status: wireStatus ?? 304 })}>
                             {wireStatus ?? 304}
                           </span>
                         )}
@@ -264,7 +269,7 @@ export function HistoryGrid(props: HistoryGridProps) {
                       '—'
                     )}
                   </span>
-                  <span className="col-mime mono truncate" title={row.mimeType || 'unknown'}>
+                  <span className="col-mime mono truncate" title={row.mimeType || t('common.unknown')}>
                     {mimeShort}
                   </span>
                   <span className="col-size mono">{formatBytes(row.responseSize)}</span>
@@ -275,12 +280,13 @@ export function HistoryGrid(props: HistoryGridProps) {
                     {row.flags.map(flag => {
                       const meta = FLAG_META[flag];
                       if (!meta) return null;
+                      const tip = localizeFlagMeta(flag, t).tooltip;
                       return (
                         <span
                           key={flag}
                           className={`flag-pill flag-${flag}`}
-                          title={meta.tooltip}
-                          aria-label={meta.tooltip}
+                          title={tip}
+                          aria-label={tip}
                         >
                           {meta.icon}
                         </span>
@@ -303,14 +309,14 @@ export function HistoryGrid(props: HistoryGridProps) {
       {(hasMore || loadingMore) && (
         <div className="history-grid-footer">
           {loadingMore ? (
-            <span className="muted">Loading older exchanges...</span>
+            <span className="muted">{t('grid.loadingOlder')}</span>
           ) : (
             <>
               {autoLoadPaused && (
-                <span className="muted">Auto-load paused to avoid scanning all history · </span>
+                <span className="muted">{t('grid.autoLoadPaused')}</span>
               )}
               <button type="button" className="btn btn-sm" onClick={handleManualLoadMore}>
-                Load older exchanges
+                {t('grid.loadOlder')}
               </button>
             </>
           )}

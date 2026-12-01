@@ -67,6 +67,43 @@ body {
   gap: 8px;
 }
 
+.popup-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+
+.lang-toggle-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+.lang-toggle-btn:hover {
+  color: var(--text);
+  background: var(--bg-3);
+}
+
+.lang-toggle-btn.is-active {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
 .popup-title {
   margin: 0;
   font-size: 14px;

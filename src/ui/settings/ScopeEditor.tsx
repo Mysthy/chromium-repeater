@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { inScope, type Scope, type ScopeRule } from '../../core/scope';
+import { useI18n } from '../i18n';
 
 export interface ScopeEditorProps {
   scope: Scope;
@@ -22,6 +23,7 @@ export function hasEmptyScopeHost(scope: Scope): boolean {
 
 export function ScopeEditor(props: ScopeEditorProps) {
   const { scope, onChange, compact = false } = props;
+  const { t } = useI18n();
   const [testUrl, setTestUrl] = useState('');
 
   const updateRule = (listKey: RuleListKey, index: number, patch: Partial<ScopeRule>) => {
@@ -58,15 +60,13 @@ export function ScopeEditor(props: ScopeEditorProps) {
             {!compact && <p className="scope-section-hint">{hint}</p>}
           </div>
           <button type="button" className="btn btn-sm" onClick={() => addRule(listKey)}>
-            + Add {listKey}
+            {t(listKey === 'include' ? 'scope.add.include' : 'scope.add.exclude')}
           </button>
         </div>
 
         {rules.length === 0 ? (
           <div className="scope-empty muted">
-            {listKey === 'include'
-              ? 'No include rules (all hosts are in scope unless excluded).'
-              : 'No exclude rules.'}
+            {t(listKey === 'include' ? 'scope.empty.include' : 'scope.empty.exclude')}
           </div>
         ) : (
           <div className="scope-rules-list">
@@ -78,14 +78,14 @@ export function ScopeEditor(props: ScopeEditorProps) {
                     <input
                       type="checkbox"
                       checked={rule.enabled}
-                      title="Enable or disable rule"
-                      aria-label={`Enable ${listKey} rule ${index + 1}`}
+                      title={t('scope.rule.enableTitle')}
+                      aria-label={t('scope.rule.enableAria', { list: listKey, index: index + 1 })}
                       onChange={e => updateRule(listKey, index, { enabled: e.target.checked })}
                     />
                     <select
                       className="input scope-proto"
                       value={rule.protocol}
-                      aria-label="Protocol"
+                      aria-label={t('scope.rule.protocolAria')}
                       onChange={e =>
                         updateRule(listKey, index, {
                           protocol: e.target.value as ScopeRule['protocol'],
@@ -100,8 +100,8 @@ export function ScopeEditor(props: ScopeEditorProps) {
                       type="text"
                       className={`input scope-host mono ${hostEmpty ? 'input-invalid' : ''}`}
                       value={rule.host}
-                      placeholder="example.com or *.example.com"
-                      aria-label="Host glob"
+                      placeholder={t('scope.rule.hostPlaceholder')}
+                      aria-label={t('scope.rule.hostAria')}
                       aria-invalid={hostEmpty}
                       onKeyDown={preventEnterSubmit}
                       onChange={e => updateRule(listKey, index, { host: e.target.value })}
@@ -112,8 +112,8 @@ export function ScopeEditor(props: ScopeEditorProps) {
                       value={rule.port ?? ''}
                       min={1}
                       max={65535}
-                      placeholder="port"
-                      aria-label="Port"
+                      placeholder={t('scope.rule.portPlaceholder')}
+                      aria-label={t('scope.rule.portAria')}
                       onKeyDown={preventEnterSubmit}
                       onChange={e => {
                         const raw = e.target.value.trim();
@@ -131,8 +131,8 @@ export function ScopeEditor(props: ScopeEditorProps) {
                       type="text"
                       className="input scope-path mono"
                       value={rule.pathPrefix ?? ''}
-                      placeholder="/path prefix"
-                      aria-label="Path prefix"
+                      placeholder={t('scope.rule.pathPlaceholder')}
+                      aria-label={t('scope.rule.pathAria')}
                       onKeyDown={preventEnterSubmit}
                       onChange={e => {
                         const val = e.target.value;
@@ -142,15 +142,15 @@ export function ScopeEditor(props: ScopeEditorProps) {
                     <button
                       type="button"
                       className="btn btn-xs btn-danger-outline"
-                      title="Remove rule"
+                      title={t('scope.rule.removeTitle')}
                       onClick={() => removeRule(listKey, index)}
                     >
-                      Remove
+                      {t('scope.rule.remove')}
                     </button>
                   </div>
                   {hostEmpty && (
                     <div className="field-error" role="alert">
-                      Host is required (rules with an empty host are not valid).
+                      {t('scope.rule.hostRequired')}
                     </div>
                   )}
                 </div>
@@ -169,19 +169,19 @@ export function ScopeEditor(props: ScopeEditorProps) {
     <div className={`scope-editor ${compact ? 'scope-editor-compact' : ''}`}>
       {renderSection(
         'include',
-        'Include Rules',
-        'Host globs (e.g. *.example.com matches subdomains only; * matches any host). If no include rules are enabled, everything is in scope.',
+        t('scope.include.title'),
+        t('scope.include.hint'),
       )}
       {renderSection(
         'exclude',
-        'Exclude Rules',
-        'Exclude rules always take precedence over include rules.',
+        t('scope.exclude.title'),
+        t('scope.exclude.hint'),
       )}
 
       {!compact && (
         <div className="scope-tester">
           <label className="scope-tester-label" htmlFor="scope-test-url">
-            Test URL against scope:
+            {t('scope.tester.label')}
           </label>
           <input
             id="scope-test-url"
@@ -194,7 +194,7 @@ export function ScopeEditor(props: ScopeEditorProps) {
           />
           {testResult !== null && (
             <span className={`badge ${testResult ? 'badge-ok' : 'badge-warn'}`}>
-              {testResult ? 'In scope' : 'Out of scope'}
+              {t(testResult ? 'scope.tester.inScope' : 'scope.tester.outOfScope')}
             </span>
           )}
         </div>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Scope } from '../../core/scope';
 import type { TabCaptureState } from '../../shared/messages';
-import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
+import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatDateTime } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
 import { loadSettings, saveSettings, subscribeSettings, updateSettings } from '../lib/settings';
@@ -15,14 +16,27 @@ import {
 
 const CAPTURE_STATE_POLL_MS = 1500;
 
-export function Popup() {
+interface PopupContentProps {
+  settings: Settings;
+  settingsLoaded: boolean;
+  onSettingsChange: (next: Settings) => void;
+  scopeDraft: Scope;
+  scopeDirty: boolean;
+  onScopeDraftChange: (next: Scope, dirty: boolean) => void;
+}
+
+function PopupContent({
+  settings,
+  settingsLoaded,
+  onSettingsChange,
+  scopeDraft,
+  scopeDirty,
+  onScopeDraftChange,
+}: PopupContentProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<chrome.tabs.Tab | null>(null);
   const [captureTabs, setCaptureTabs] = useState<TabCaptureState[]>([]);
-  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [scopeDraft, setScopeDraft] = useState<Scope>(() => mergeSettings(DEFAULT_SETTINGS).scope);
   const [scopeOpen, setScopeOpen] = useState(false);
-  const [scopeDirty, setScopeDirty] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -30,8 +44,6 @@ export function Popup() {
 
   const mountedRef = useRef(true);
   const pollingInFlightRef = useRef(false);
-  const scopeDirtyRef = useRef(false);
-  scopeDirtyRef.current = scopeDirty;
 
   const refreshCaptureState = useCallback(async (fromPoll = false) => {
     if (fromPoll && pollingInFlightRef.current) return;
@@ -64,24 +76,6 @@ export function Popup() {
     }
 
     void refreshCaptureState(false);
-    void loadSettings().then(loaded => {
-      if (!mountedRef.current) return;
-      setSettings(loaded);
-      setSettingsLoaded(true);
-      if (!scopeDirtyRef.current) {
-        setScopeDraft(loaded.scope);
-      }
-    });
-
-    const unsubSettings = subscribeSettings(next => {
-      if (!mountedRef.current) return;
-      setSettings(next);
-      setSettingsLoaded(true);
-      // Preserve unsaved popup scope draft if settings changed externally.
-      if (!scopeDirtyRef.current) {
-        setScopeDraft(next.scope);
-      }
-    });
 
     // Poll capture/state instead of opening HISTORY_PORT so popup never processes high-volume exchange broadcasts.
     const pollTimer = setInterval(() => {
@@ -91,16 +85,15 @@ export function Popup() {
     return () => {
       mountedRef.current = false;
       clearInterval(pollTimer);
-      unsubSettings();
     };
   }, [refreshCaptureState]);
 
   const tabId = activeTab?.id;
   const tabUrl = activeTab?.url ?? '';
-  const tabState = tabId !== undefined ? captureTabs.find(t => t.tabId === tabId) : undefined;
+  const tabState = tabId !== undefined ? captureTabs.find(tab => tab.tabId === tabId) : undefined;
   const mode = tabState?.mode ?? 'off';
   const isRecording = mode !== 'off';
-  const activeRecordingCount = captureTabs.filter(t => t.mode !== 'off').length;
+  const activeRecordingCount = captureTabs.filter(tab => tab.mode !== 'off').length;
 
   const candidateRule = extractScopeRuleFromUrl(tabUrl);
   const alreadyInScope = settingsLoaded && candidateRule !== null && isHostInIncludeRules(settings.scope, tabUrl);
@@ -129,7 +122,7 @@ export function Popup() {
     setInfoNotice(null);
 
     if (typeof chrome === 'undefined' || !chrome.permissions?.request) {
-      setActionError('Chrome permissions API is unavailable.');
+      setActionError(t('popup.err.permissionsUnavailable'));
       return;
     }
 
@@ -139,14 +132,14 @@ export function Popup() {
       granted = await chrome.permissions.request({ origins: ['<all_urls>'] });
     } catch (err) {
       if (mountedRef.current) {
-        setActionError(err instanceof Error ? err.message : 'Host permission request failed.');
+        setActionError(err instanceof Error ? err.message : t('popup.err.permissionFailed'));
       }
       return;
     }
 
     if (!granted) {
       if (mountedRef.current) {
-        setActionError('Host permission (<all_urls>) was denied. Metadata-only recording requires it.');
+        setActionError(t('popup.err.permissionDenied'));
       }
       return;
     }
@@ -189,31 +182,30 @@ export function Popup() {
     setActionError(null);
     setInfoNotice(null);
     try {
-      // Read fresh settings from storage inside updateSettings so defaults or stale state never overwrite user settings.
       let outcome: AddHostResult | null = null;
       const { settings: saved, changed, warning } = await updateSettings(current => {
         outcome = addHostToScope(current.scope, tabUrl);
         return outcome.added ? { scope: outcome.scope } : null;
       });
       if (!mountedRef.current) return;
-      setSettings(saved);
-      setSettingsLoaded(true);
-      if (!scopeDirtyRef.current) {
-        setScopeDraft(saved.scope);
+      onSettingsChange(saved);
+      if (!scopeDirty) {
+        onScopeDraftChange(saved.scope, false);
       }
       const resolved = outcome as AddHostResult | null;
       if (!changed || !resolved?.added) {
-        setInfoNotice(resolved?.reason ?? 'Host is already in scope.');
+        setInfoNotice(resolved?.reason ?? t('popup.scope.alreadyInScope'));
       } else {
+        const host = resolved.rule?.host ?? 'host';
         setInfoNotice(
           warning
-            ? `Added ${resolved.rule?.host ?? 'host'} to scope (${warning}).`
-            : `Added ${resolved.rule?.host ?? 'host'} to scope.`,
+            ? t('popup.scope.addedWarn', { host, warning })
+            : t('popup.scope.added', { host }),
         );
       }
     } catch (err) {
       if (mountedRef.current) {
-        setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+        setActionError(err instanceof Error ? err.message : t('popup.err.saveScope'));
       }
     } finally {
       if (mountedRef.current) setBusy(false);
@@ -223,24 +215,21 @@ export function Popup() {
   const handleSaveScopeDraft = async () => {
     if (busy) return;
     if (hasEmptyScopeHost(scopeDraft)) {
-      setActionError('Each scope rule must include a host pattern (fill in or remove empty rules).');
+      setActionError(t('popup.err.emptyScopeHost'));
       return;
     }
     setBusy(true);
     setActionError(null);
     setInfoNotice(null);
     try {
-      // saveSettings reads fresh settings from storage and merges only { scope }.
       const { settings: saved, warning } = await saveSettings({ scope: scopeDraft });
       if (!mountedRef.current) return;
-      setSettings(saved);
-      setSettingsLoaded(true);
-      setScopeDraft(saved.scope);
-      setScopeDirty(false);
-      setInfoNotice(warning ? `Scope saved (${warning}).` : 'Scope updated.');
+      onSettingsChange(saved);
+      onScopeDraftChange(saved.scope, false);
+      setInfoNotice(warning ? t('popup.scope.savedWarn', { warning }) : t('popup.scope.updated'));
     } catch (err) {
       if (mountedRef.current) {
-        setActionError(err instanceof Error ? err.message : 'Failed to save scope.');
+        setActionError(err instanceof Error ? err.message : t('popup.err.saveScope'));
       }
     } finally {
       if (mountedRef.current) setBusy(false);
@@ -262,31 +251,37 @@ export function Popup() {
           <h1 className="popup-title">Chromium Repeater</h1>
           <div className="popup-subtitle">
             {activeRecordingCount > 0
-              ? `${activeRecordingCount} tab${activeRecordingCount === 1 ? '' : 's'} recording`
-              : 'Idle · Local storage only'}
+              ? t('popup.subtitle.recording', {
+                  count: activeRecordingCount,
+                  tabsLabel: activeRecordingCount === 1 ? t('app.capture.tabSingular') : t('app.capture.tabPlural'),
+                })
+              : t('popup.subtitle.idle')}
           </div>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenHistory}>
-          Open History
-        </button>
+        <div className="popup-header-actions">
+          <LanguageToggle />
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenHistory}>
+            {t('popup.openHistory')}
+          </button>
+        </div>
       </header>
 
       <section className="popup-card">
         <div className="popup-tab-meta">
-          <span className="popup-label">Active tab</span>
+          <span className="popup-label">{t('popup.activeTab')}</span>
           <span className={`badge ${isRecording ? 'badge-danger' : 'badge-muted'}`}>
             {mode === 'cdp'
-              ? 'Recording (CDP)'
+              ? t('popup.mode.cdp')
               : mode === 'webRequest'
-                ? 'Recording (webRequest)'
-                : 'Off'}
+                ? t('popup.mode.webRequest')
+                : t('popup.mode.off')}
           </span>
         </div>
         <div className="popup-tab-url mono truncate" title={tabUrl || activeTab?.title || ''}>
-          {candidateRule ? candidateRule.host : tabUrl || 'No active tab'}
+          {candidateRule ? candidateRule.host : tabUrl || t('popup.noActiveTab')}
         </div>
         {tabState?.since !== undefined && isRecording && (
-          <div className="popup-meta-line mono">Since {formatDateTime(tabState.since)}</div>
+          <div className="popup-meta-line mono">{t('popup.since', { time: formatDateTime(tabState.since) })}</div>
         )}
 
         <div className="popup-actions">
@@ -296,7 +291,7 @@ export function Popup() {
             disabled={busy || tabId === undefined || mode === 'cdp'}
             onClick={() => void handleRecordDebugger()}
           >
-            Record (debugger)
+            {t('popup.recordDebugger')}
           </button>
           <button
             type="button"
@@ -304,7 +299,7 @@ export function Popup() {
             disabled={busy || tabId === undefined || mode === 'webRequest'}
             onClick={() => void handleRecordMetadataOnly()}
           >
-            Record metadata only
+            {t('popup.recordMeta')}
           </button>
           <button
             type="button"
@@ -312,17 +307,15 @@ export function Popup() {
             disabled={busy || tabId === undefined || !isRecording}
             onClick={() => void handleStop()}
           >
-            Stop
+            {t('popup.stop')}
           </button>
         </div>
 
-        <p className="popup-note">
-          Debugger capture records full headers and bodies. Chrome shows a yellow &ldquo;started debugging this browser&rdquo; infobar while CDP capture is attached.
-        </p>
+        <p className="popup-note">{t('popup.debuggerNote')}</p>
 
         {tabState?.canceledByUser && (
           <div className="popup-banner popup-banner-warn" role="status">
-            Debugging was canceled from the infobar; press Record to start again.
+            {t('popup.canceledByUser')}
           </div>
         )}
 
@@ -342,17 +335,22 @@ export function Popup() {
             onClick={() => void handleAddHostToScope()}
           >
             {candidateRule && alreadyInScope
-              ? `${candidateRule.host} in scope`
+              ? t('popup.scope.hostInScope', { host: candidateRule.host })
               : candidateRule
-                ? `Add ${candidateRule.host} to scope`
-                : 'Add this host to scope'}
+                ? t('popup.scope.addHost', { host: candidateRule.host })
+                : t('popup.scope.addThisHost')}
           </button>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => setScopeOpen(prev => !prev)}
           >
-            {scopeOpen ? 'Hide scope' : `Edit scope (${settings.scope.include.length}/${settings.scope.exclude.length})`}
+            {scopeOpen
+              ? t('popup.scope.hide')
+              : t('popup.scope.edit', {
+                  include: settings.scope.include.length,
+                  exclude: settings.scope.exclude.length,
+                })}
           </button>
         </div>
 
@@ -367,10 +365,7 @@ export function Popup() {
             <ScopeEditor
               scope={scopeDraft}
               compact
-              onChange={next => {
-                setScopeDraft(next);
-                setScopeDirty(true);
-              }}
+              onChange={next => onScopeDraftChange(next, true)}
             />
             {scopeDirty && (
               <div className="popup-scope-save">
@@ -380,7 +375,7 @@ export function Popup() {
                   disabled={busy}
                   onClick={() => void handleSaveScopeDraft()}
                 >
-                  Save scope
+                  {t('popup.scope.save')}
                 </button>
               </div>
             )}
@@ -388,5 +383,62 @@ export function Popup() {
         )}
       </section>
     </div>
+  );
+}
+
+export function Popup() {
+  const [settings, setSettings] = useState<Settings>(() => mergeSettings(DEFAULT_SETTINGS));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [scopeDraft, setScopeDraft] = useState<Scope>(() => mergeSettings(DEFAULT_SETTINGS).scope);
+  const [scopeDirty, setScopeDirty] = useState(false);
+  const scopeDirtyRef = useRef(false);
+  scopeDirtyRef.current = scopeDirty;
+
+  useEffect(() => {
+    let active = true;
+    void loadSettings().then(loaded => {
+      if (!active) return;
+      setSettings(loaded);
+      setSettingsLoaded(true);
+      if (!scopeDirtyRef.current) {
+        setScopeDraft(loaded.scope);
+      }
+    });
+    const unsubSettings = subscribeSettings(next => {
+      if (!active) return;
+      setSettings(next);
+      setSettingsLoaded(true);
+      if (!scopeDirtyRef.current) {
+        setScopeDraft(next.scope);
+      }
+    });
+    return () => {
+      active = false;
+      unsubSettings();
+    };
+  }, []);
+
+  const handleChangeLanguage = useCallback((language: LanguageSetting) => {
+    setSettings(prev => ({ ...prev, language }));
+    void saveSettings({ language }).then(({ settings: saved }) => setSettings(saved));
+  }, []);
+
+  return (
+    <I18nProvider language={settings.language} onChangeLanguage={handleChangeLanguage}>
+      <PopupContent
+        settings={settings}
+        settingsLoaded={settingsLoaded}
+        onSettingsChange={saved => {
+          setSettings(saved);
+          setSettingsLoaded(true);
+        }}
+        scopeDraft={scopeDraft}
+        scopeDirty={scopeDirty}
+        onScopeDraftChange={(next, dirty) => {
+          setScopeDraft(next);
+          setScopeDirty(dirty);
+        }}
+      />
+    </I18nProvider>
   );
 }

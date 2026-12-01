@@ -21,11 +21,20 @@ test('applies defaults, preserves false and empty overrides, clamps malformed an
 });
 test('documented defaults', () => {
   assert.deepEqual({ ...DEFAULT_SETTINGS, scope: undefined, bodyMimeAllowlist: undefined }, {
+    language: 'auto',
     scope: undefined, bodyMimeAllowlist: undefined, bodiesOnlyInScope: true, maxBodyBytes: 5 * MiB, bodyBudgetBytes: 64 * MiB,
     maxConcurrentBodyReads: 2, maxExchanges: 50000, maxBodyStoreBytes: 512 * MiB, metadataRetentionDays: 30,
     cdpMaxResourceBufferSize: 10 * MiB, cdpMaxTotalBufferSize: 100 * MiB, searchMaxBytesPerBody: MiB, searchMaxTotalBytes: 64 * MiB,
     redactExportsByDefault: true,
   });
+});
+test('language setting accepts auto/en/ru and falls back to auto for invalid values', () => {
+  assert.equal(mergeSettings({ language: 'ru' }).language, 'ru');
+  assert.equal(mergeSettings({ language: 'en' }).language, 'en');
+  assert.equal(mergeSettings({ language: 'auto' }).language, 'auto');
+  assert.equal(mergeSettings({ language: 'de' as unknown as Settings['language'] }).language, 'auto');
+  assert.equal(mergeSettings({ language: 123 as unknown as Settings['language'] }).language, 'auto');
+  assert.equal(mergeSettings({ language: null as unknown as Settings['language'] }).language, 'auto');
 });
 test('every numeric setting is clamped to its [min, max] bounds', () => {
   assert.deepEqual(SETTINGS_BOUNDS.maxConcurrentBodyReads, [1, 8]);

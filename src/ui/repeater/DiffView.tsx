@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { LineDiffOp } from '../../core/diff';
+import { useI18n } from '../i18n';
 import { collapseDiff } from './model';
 
 const MAX_RENDERED_ROWS = 3000;
@@ -15,7 +16,8 @@ export interface DiffViewProps {
 }
 
 /** Line diff rendered as text nodes only (never HTML), so response content cannot inject markup. */
-export function DiffView({ ops, truncated, coarse, context = 3, emptyText = 'Nothing to compare.' }: DiffViewProps) {
+export function DiffView({ ops, truncated, coarse, context = 3, emptyText }: DiffViewProps) {
+  const { t } = useI18n();
   const rows = useMemo(() => collapseDiff(ops, context), [ops, context]);
   const changed = ops.some(op => op.type !== 'equal');
   const shown = rows.length > MAX_RENDERED_ROWS ? rows.slice(0, MAX_RENDERED_ROWS) : rows;
@@ -23,24 +25,27 @@ export function DiffView({ ops, truncated, coarse, context = 3, emptyText = 'Not
     <div className="rdiff">
       {truncated && (
         <div className="repeater-banner repeater-banner-warn">
-          Very long input: only the first lines were compared.
+          {t('repeater.diff.truncated')}
         </div>
       )}
       {coarse && (
         <div className="repeater-banner repeater-banner-warn">
-          The comparison was too large to align exactly. Some changed blocks are shown as a whole deletion and insertion.
+          {t('repeater.diff.coarse')}
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="muted repeater-pad">{emptyText}</p>
+        <p className="muted repeater-pad">{emptyText ?? t('repeater.diff.empty')}</p>
       ) : (
         <>
-          {!changed && <p className="muted repeater-pad">No differences.</p>}
-          <div className="rdiff-body mono" role="region" aria-label="Differences">
+          {!changed && <p className="muted repeater-pad">{t('repeater.diff.equal')}</p>}
+          <div className="rdiff-body mono" role="region" aria-label={t('repeater.diff.aria')}>
             {shown.map((row, index) =>
               row.kind === 'gap' ? (
                 <div key={index} className="rdiff-row rdiff-gap">
-                  {row.hidden} unchanged {row.hidden === 1 ? 'line' : 'lines'}
+                  {t('repeater.diff.unchanged', {
+                    count: row.hidden ?? 0,
+                    unit: t(row.hidden === 1 ? 'repeater.diff.lineOne' : 'repeater.diff.lineMany'),
+                  })}
                 </div>
               ) : (
                 <div key={index} className={`rdiff-row rdiff-${row.kind}`}>
@@ -54,7 +59,7 @@ export function DiffView({ ops, truncated, coarse, context = 3, emptyText = 'Not
           </div>
           {rows.length > MAX_RENDERED_ROWS && (
             <p className="muted repeater-pad">
-              Showing the first {MAX_RENDERED_ROWS} of {rows.length} rows.
+              {t('repeater.diff.capped', { shown: MAX_RENDERED_ROWS, total: rows.length })}
             </p>
           )}
         </>

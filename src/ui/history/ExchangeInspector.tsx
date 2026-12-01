@@ -5,6 +5,8 @@ import type { Header } from '../../core/http/types';
 import { getBody, getExchange, putRepeaterTab } from '../../shared/db';
 import type { BodyInfo, Exchange } from '../../shared/model';
 import { openRepeaterTab } from '../app/events';
+import { useI18n } from '../i18n';
+import { localizeBodyState, localizeHeaderProvenance } from '../i18n/historyHelpers';
 import { formatBytes, formatDateTime, getGapInfo, getWireStatus } from '../lib/format';
 import { prettyPrintBody } from './pretty';
 import {
@@ -15,8 +17,6 @@ import {
   buildResponseRaw,
   collectSensitiveHeaders,
   expandMultilineSetCookieHeaders,
-  explainBodyState,
-  formatHeaderProvenance,
   maskHeaderForDisplay,
   secretFieldKey,
   type HeaderProvenanceSource,
@@ -72,6 +72,7 @@ function MessagePane(props: MessagePaneProps) {
     extraActions,
   } = props;
 
+  const { t } = useI18n();
   const [hexLimit, setHexLimit] = useState(DEFAULT_HEX_MAX_BYTES);
   const [rawDisplayLimit, setRawDisplayLimit] = useState(DEFAULT_TEXT_DISPLAY_CHARS);
   const [prettyDisplayLimit, setPrettyDisplayLimit] = useState(DEFAULT_TEXT_DISPLAY_CHARS);
@@ -96,10 +97,10 @@ function MessagePane(props: MessagePaneProps) {
     if (activeTab !== 'pretty') return null;
     if (!bodyBytes || bodyBytes.byteLength === 0) return null;
     if (!isProbablyText(bodyBytes)) {
-      return { format: 'raw' as const, text: `<binary ${bodyBytes.byteLength} bytes>`, formatted: false };
+      return { format: 'raw' as const, text: t('inspector.binaryPreview', { bytes: bodyBytes.byteLength }), formatted: false };
     }
     return prettyPrintBody(utf8Decode(bodyBytes), mimeType);
-  }, [activeTab, bodyBytes, mimeType]);
+  }, [activeTab, bodyBytes, mimeType, t]);
 
   const hexText = useMemo(() => {
     if (activeTab !== 'hex') return '';
@@ -120,7 +121,8 @@ function MessagePane(props: MessagePaneProps) {
     [prettyFullText, prettyTruncated, prettyDisplayLimit],
   );
 
-  const provenance = formatHeaderProvenance(headersSource);
+  const provenance = localizeHeaderProvenance(headersSource, t);
+  const bodyStateText = localizeBodyState(bodyInfo, t);
   const showBodyBanner = bodyInfo.state !== 'captured'
     ? (bodyInfo.state !== 'none' || activeTab === 'pretty' || activeTab === 'hex')
     : Boolean(bodyInfo.truncated);
@@ -140,7 +142,7 @@ function MessagePane(props: MessagePaneProps) {
                 className={`tab-btn ${activeTab === tab ? 'is-active' : ''}`}
                 onClick={() => onTabChange(tab)}
               >
-                {tab[0].toUpperCase() + tab.slice(1)}
+                {t(`inspector.tab.${tab}`)}
               </button>
             ))}
           </div>
@@ -149,10 +151,10 @@ function MessagePane(props: MessagePaneProps) {
             <button
               type="button"
               className="btn btn-sm"
-              title="Copies the full unmasked raw HTTP message, including Authorization, Cookie, and other secrets."
-              onClick={() => onCopyRaw(getRawTextUnmasked(), `Copied raw ${part}`)}
+              title={t('inspector.copyRawTitle')}
+              onClick={() => onCopyRaw(getRawTextUnmasked(), t('inspector.copiedRaw', { part: t(`inspector.part.${part}`) }))}
             >
-              Copy raw (includes secrets)
+              {t('inspector.copyRaw')}
             </button>
           </div>
         </div>
@@ -161,7 +163,7 @@ function MessagePane(props: MessagePaneProps) {
 
       {showBodyBanner && (
         <div className={`body-state-banner state-${bodyInfo.state}`}>
-          {explainBodyState(bodyInfo)}
+          {bodyStateText}
         </div>
       )}
 
@@ -169,7 +171,7 @@ function MessagePane(props: MessagePaneProps) {
         <div className="inspector-body">
           {sensitiveFields.length > 0 && (
             <div className="secrets-strip">
-              <span className="secrets-strip-label">Secrets masked:</span>
+              <span className="secrets-strip-label">{t('inspector.secretsMasked')}</span>
               {sensitiveFields.map(field => {
                 const revealed = revealedKeys.has(field.key);
                 return (
@@ -179,7 +181,7 @@ function MessagePane(props: MessagePaneProps) {
                     className={`btn btn-xs ${revealed ? 'btn-warn' : ''}`}
                     onClick={() => onToggleReveal(field.key)}
                   >
-                    {revealed ? 'Hide' : 'Reveal'} {field.name}
+                    {revealed ? t('common.hide') : t('common.reveal')} {field.name}
                   </button>
                 );
               })}
@@ -188,21 +190,24 @@ function MessagePane(props: MessagePaneProps) {
           {rawTruncated && (
             <div className="pretty-meta">
               <span>
-                Showing {formatBytes(rawDisplayLimit)} of {formatBytes(rawTextMasked.length)} (copy uses full text)
+                {t('inspector.showingOfCopy', {
+                  shown: formatBytes(rawDisplayLimit),
+                  total: formatBytes(rawTextMasked.length),
+                })}
               </span>
               <button
                 type="button"
                 className="btn btn-xs"
                 onClick={() => setRawDisplayLimit(prev => prev + DEFAULT_TEXT_DISPLAY_CHARS)}
               >
-                Show more (+512 KB)
+                {t('inspector.showMore512')}
               </button>
               <button
                 type="button"
                 className="btn btn-xs"
                 onClick={() => setRawDisplayLimit(rawTextMasked.length)}
               >
-                Show all
+                {t('inspector.showAll')}
               </button>
             </div>
           )}
@@ -215,27 +220,30 @@ function MessagePane(props: MessagePaneProps) {
           {prettyResult ? (
             <>
               <div className="pretty-meta">
-                <span>Format: {prettyResult.format}</span>
-                <span>MIME: {mimeType || 'unknown'}</span>
-                <span>Size: {formatBytes(bodyBytes?.byteLength)}</span>
+                <span>{t('inspector.prettyFormat', { format: prettyResult.format })}</span>
+                <span>{t('inspector.prettyMime', { mime: mimeType || t('common.unknown') })}</span>
+                <span>{t('inspector.prettySize', { size: formatBytes(bodyBytes?.byteLength) })}</span>
                 {prettyTruncated && (
                   <>
                     <span>
-                      Showing {formatBytes(prettyDisplayLimit)} of {formatBytes(prettyFullText.length)}
+                      {t('inspector.showingOf', {
+                        shown: formatBytes(prettyDisplayLimit),
+                        total: formatBytes(prettyFullText.length),
+                      })}
                     </span>
                     <button
                       type="button"
                       className="btn btn-xs"
                       onClick={() => setPrettyDisplayLimit(prev => prev + DEFAULT_TEXT_DISPLAY_CHARS)}
                     >
-                      Show more (+512 KB)
+                      {t('inspector.showMore512')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-xs"
                       onClick={() => setPrettyDisplayLimit(prettyFullText.length)}
                     >
-                      Show all
+                      {t('inspector.showAll')}
                     </button>
                   </>
                 )}
@@ -243,7 +251,7 @@ function MessagePane(props: MessagePaneProps) {
               <pre className="code-view mono">{displayedPretty}</pre>
             </>
           ) : (
-            <div className="empty-pane">{explainBodyState(bodyInfo)}</div>
+            <div className="empty-pane">{bodyStateText}</div>
           )}
         </div>
       )}
@@ -254,7 +262,10 @@ function MessagePane(props: MessagePaneProps) {
             <>
               <div className="pretty-meta">
                 <span>
-                  Showing {formatBytes(Math.min(bodyBytes.byteLength, hexLimit))} of {formatBytes(bodyBytes.byteLength)}
+                  {t('inspector.showingOf', {
+                    shown: formatBytes(Math.min(bodyBytes.byteLength, hexLimit)),
+                    total: formatBytes(bodyBytes.byteLength),
+                  })}
                 </span>
                 {bodyBytes.byteLength > hexLimit && (
                   <button
@@ -262,14 +273,14 @@ function MessagePane(props: MessagePaneProps) {
                     className="btn btn-xs"
                     onClick={() => setHexLimit(prev => prev + DEFAULT_HEX_MAX_BYTES)}
                   >
-                    Load +64 KB
+                    {t('inspector.loadHex64')}
                   </button>
                 )}
               </div>
               <pre className="code-view mono">{hexText}</pre>
             </>
           ) : (
-            <div className="empty-pane">{explainBodyState(bodyInfo)}</div>
+            <div className="empty-pane">{bodyStateText}</div>
           )}
         </div>
       )}
@@ -277,14 +288,14 @@ function MessagePane(props: MessagePaneProps) {
       {activeTab === 'headers' && (
         <div className="inspector-body">
           {expandedHeaders.length === 0 ? (
-            <div className="empty-pane">No headers captured.</div>
+            <div className="empty-pane">{t('inspector.noHeaders')}</div>
           ) : (
             <table className="headers-table mono">
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Value</th>
-                  <th className="headers-action-col">Secret</th>
+                  <th>{t('inspector.headers.name')}</th>
+                  <th>{t('inspector.headers.value')}</th>
+                  <th className="headers-action-col">{t('inspector.headers.secret')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -305,7 +316,7 @@ function MessagePane(props: MessagePaneProps) {
                             className={`btn btn-xs ${revealed ? 'btn-warn' : ''}`}
                             onClick={() => onToggleReveal(key)}
                           >
-                            {revealed ? 'Hide' : 'Reveal'}
+                            {revealed ? t('common.hide') : t('common.reveal')}
                           </button>
                         )}
                       </td>
@@ -323,6 +334,7 @@ function MessagePane(props: MessagePaneProps) {
 
 export function ExchangeInspector(props: ExchangeInspectorProps) {
   const { selectedId, selectedVersion } = props;
+  const { t } = useI18n();
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const [requestBodyBytes, setRequestBodyBytes] = useState<Uint8Array | undefined>(undefined);
   const [responseBodyBytes, setResponseBodyBytes] = useState<Uint8Array | undefined>(undefined);
@@ -456,7 +468,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
       await navigator.clipboard.writeText(text);
       showTransientFeedback(label);
     } catch {
-      showTransientFeedback('Clipboard copy failed');
+      showTransientFeedback(t('inspector.copyFailed'));
     }
   };
 
@@ -482,10 +494,12 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
       });
       if (!mountedRef.current) return;
       openRepeaterTab(id, built.note);
-      showTransientFeedback(built.note ? `Sent to Repeater (${built.note})` : 'Sent to Repeater');
+      showTransientFeedback(
+        built.note ? t('inspector.sentToRepeaterNote', { note: built.note }) : t('inspector.sentToRepeater'),
+      );
     } catch (err) {
       if (mountedRef.current) {
-        showTransientFeedback(err instanceof Error ? err.message : 'Failed to create Repeater tab');
+        showTransientFeedback(err instanceof Error ? err.message : t('inspector.repeaterError'));
       }
     } finally {
       if (mountedRef.current) {
@@ -496,26 +510,24 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
 
   if (!selectedId) {
     return (
-      <section className="inspector-empty" aria-label="Exchange inspector">
-        Select an exchange in the table above to inspect request and response details.
+      <section className="inspector-empty" aria-label={t('inspector.aria')}>
+        {t('inspector.selectPrompt')}
       </section>
     );
   }
 
   if (loadError) {
     return (
-      <section className="inspector-empty error-text" aria-label="Exchange inspector">
-        Failed to load exchange: {loadError}
+      <section className="inspector-empty error-text" aria-label={t('inspector.aria')}>
+        {t('inspector.loadError', { error: loadError })}
       </section>
     );
   }
 
   if (!activeExchange) {
     return (
-      <section className="inspector-empty" aria-label="Exchange inspector">
-        {loading
-          ? 'Loading exchange details...'
-          : 'Exchange is no longer in local storage (evicted or cleared).'}
+      <section className="inspector-empty" aria-label={t('inspector.aria')}>
+        {loading ? t('inspector.loading') : t('inspector.missing')}
       </section>
     );
   }
@@ -523,19 +535,19 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
   if (activeExchange.kind === 'capture-gap') {
     const gap = getGapInfo(activeExchange);
     return (
-      <section className="inspector-gap-view" aria-label="Capture gap details">
-        <h3>Capture Gap</h3>
+      <section className="inspector-gap-view" aria-label={t('inspector.gapAria')}>
+        <h3>{t('inspector.gapTitle')}</h3>
         <p className="gap-reason">{gap.reason}</p>
         <dl className="meta-dl mono">
-          <dt>From</dt>
+          <dt>{t('inspector.gapFrom')}</dt>
           <dd>{formatDateTime(gap.from)}</dd>
-          <dt>To</dt>
-          <dd>{gap.to !== undefined ? formatDateTime(gap.to) : 'ongoing'}</dd>
-          <dt>Tab</dt>
+          <dt>{t('inspector.gapTo')}</dt>
+          <dd>{gap.to !== undefined ? formatDateTime(gap.to) : t('grid.gapOngoing')}</dd>
+          <dt>{t('inspector.gapTab')}</dt>
           <dd>{activeExchange.tabId}</dd>
-          <dt>Source</dt>
+          <dt>{t('inspector.gapSource')}</dt>
           <dd>{activeExchange.source}</dd>
-          <dt>Recording</dt>
+          <dt>{t('inspector.gapRecording')}</dt>
           <dd>{activeExchange.recordingId}</dd>
         </dl>
       </section>
@@ -550,7 +562,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
   const wireStatus = getWireStatus(activeExchange);
 
   return (
-    <section className="inspector" aria-label="Exchange inspector">
+    <section className="inspector" aria-label={t('inspector.aria')}>
       <div className="inspector-summary-bar">
         <div className="inspector-summary-left mono truncate" title={activeExchange.url}>
           <span className={`method-${activeExchange.method.toLowerCase()}`}>{activeExchange.method}</span>{' '}
@@ -572,9 +584,9 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => void handleCopy(activeExchange.url, 'Copied URL')}
+            onClick={() => void handleCopy(activeExchange.url, t('inspector.copiedUrl'))}
           >
-            Copy URL
+            {t('inspector.copyUrl')}
           </button>
           <button
             type="button"
@@ -582,7 +594,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
             disabled={sendingRepeater}
             onClick={() => void handleSendToRepeater()}
           >
-            {sendingRepeater ? 'Sending...' : 'Send to Repeater'}
+            {sendingRepeater ? t('inspector.sendingRepeater') : t('inspector.sendToRepeater')}
           </button>
         </div>
       </div>
@@ -591,7 +603,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
         <MessagePane
           exchangeId={activeExchange.id}
           part="request"
-          title="Request"
+          title={t('inspector.request')}
           headers={activeExchange.requestHeaders}
           headersSource={activeExchange.requestHeadersSource}
           bodyInfo={activeExchange.requestBody}
@@ -610,7 +622,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
         <MessagePane
           exchangeId={activeExchange.id}
           part="response"
-          title="Response"
+          title={t('inspector.response')}
           headers={activeExchange.responseHeaders ?? []}
           headersSource={activeExchange.responseHeadersSource}
           bodyInfo={activeExchange.responseBody}

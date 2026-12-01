@@ -1,6 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { deleteRepeaterTab, listRepeaterTabs, putRepeaterTab } from '../../shared/db';
 import type { RepeaterRun, RepeaterTab, RepeaterTarget } from '../../shared/model';
+import { useI18n } from '../i18n';
+import { localizeAnalysisExplanation, localizeLineEndings } from '../i18n/repeaterHelpers';
 import { sendMessage } from '../lib/runtime';
 import '../styles/repeater.css';
 import { LintPanel } from './LintPanel';
@@ -32,11 +34,12 @@ type Detail = 'response' | 'sent' | 'compare';
 const message = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
 function TargetFields({ target, onChange }: { target: RepeaterTarget; onChange: (target: RepeaterTarget) => void }) {
+  const { t } = useI18n();
   const origin = targetOrigin(target);
   return (
-    <div className="repeater-target" role="group" aria-label="Destination">
+    <div className="repeater-target" role="group" aria-label={t('repeater.target.aria')}>
       <label className="repeater-field">
-        <span>Scheme</span>
+        <span>{t('repeater.target.scheme')}</span>
         <select
           className="input"
           value={target.scheme}
@@ -47,7 +50,7 @@ function TargetFields({ target, onChange }: { target: RepeaterTarget; onChange: 
         </select>
       </label>
       <label className="repeater-field repeater-field-grow">
-        <span>Host</span>
+        <span>{t('repeater.target.host')}</span>
         <input
           className="input mono"
           value={target.host}
@@ -63,11 +66,11 @@ function TargetFields({ target, onChange }: { target: RepeaterTarget; onChange: 
         />
       </label>
       <label className="repeater-field repeater-field-port">
-        <span>Port</span>
+        <span>{t('repeater.target.port')}</span>
         <input
           className="input mono"
           inputMode="numeric"
-          placeholder="default"
+          placeholder={t('repeater.target.portPlaceholder')}
           value={target.port === undefined ? '' : String(target.port)}
           aria-invalid={target.port !== undefined && origin === null}
           onChange={e => {
@@ -83,6 +86,7 @@ function TargetFields({ target, onChange }: { target: RepeaterTarget; onChange: 
 }
 
 export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
+  const { t, locale } = useI18n();
   const [tabs, setTabs] = useState<RepeaterTab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -164,11 +168,11 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
       if (selectId && merged.some(t => t.id === selectId)) select(selectId);
       else if (!(prev && merged.some(t => t.id === prev))) select(merged[0]?.id ?? null);
     } catch (err) {
-      if (mounted.current) setLoadError(message(err, 'Could not read the saved tabs.'));
+      if (mounted.current) setLoadError(message(err, t('repeater.err.loadTabs')));
     } finally {
       if (mounted.current) setLoading(false);
     }
-  }, [commit, saver, select]);
+  }, [commit, saver, select, t]);
 
   useEffect(() => {
     void load(focusTabId);
@@ -183,7 +187,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
     select(tab.id);
     saver.schedule(tab.id);
     if (await saver.flush([tab.id])) return { ok: true };
-    const error = saver.errorFor(tab.id) ?? 'Could not save the tab.';
+    const error = saver.errorFor(tab.id) ?? t('repeater.paste.saveFailed');
     saver.discard(tab.id);
     if (mounted.current) {
       commit(tabsRef.current.filter(t => t.id !== tab.id));
@@ -195,7 +199,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const newTab = async () => {
     setActionError(null);
     const result = await addTab(createBlankTab(tabsRef.current, Date.now(), crypto.randomUUID()));
-    if (!result.ok && mounted.current) setActionError(`The new tab was not created: ${result.error}`);
+    if (!result.ok && mounted.current) setActionError(`${t('repeater.err.createTab')} ${result.error}`);
   };
 
   const renameTab = (id: string, title: string) => {
@@ -218,7 +222,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
     } catch (err) {
       saver.reopen(id);
       if (mounted.current) {
-        setActionError(`The tab was not deleted: ${message(err, 'Could not delete the tab.')}`);
+        setActionError(`${t('repeater.err.closeTab')} ${message(err, '')}`);
         void load();
       }
     }
@@ -357,9 +361,11 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const sending = phase !== null;
   const sendDisabled = !activeTab || !analysis || analysis.blocking || sending;
   const hostAccess = pattern === null ? null : granted[pattern];
+  const localizedEndings = localizeLineEndings(endings, t, locale);
+  const localizedExplanation = analysis ? localizeAnalysisExplanation(analysis, locale) : '';
 
   return (
-    <section className="repeater" aria-label="Repeater">
+    <section className="repeater" aria-label={t('repeater.aria')}>
       <TabsBar
         tabs={tabs}
         activeId={activeId}
@@ -374,30 +380,30 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
       {loadError && (
         <div className="repeater-banner repeater-banner-danger" role="alert">
           {loadError}{' '}
-          <button type="button" className="btn btn-sm" onClick={() => void load(focusTabId)}>Try again</button>
+          <button type="button" className="btn btn-sm" onClick={() => void load(focusTabId)}>{t('repeater.tryAgain')}</button>
         </div>
       )}
       {saveStatus.state === 'error' && (
         <div className="repeater-banner repeater-banner-danger" role="alert">
-          Your latest edits are not saved: {saveStatus.error}{' '}
-          <button type="button" className="btn btn-sm" onClick={() => void saver.flush()}>Try saving again</button>
+          {t('repeater.saveErrPrefix', { error: saveStatus.error ?? '' })}{' '}
+          <button type="button" className="btn btn-sm" onClick={() => void saver.flush()}>{t('repeater.trySaveAgain')}</button>
         </div>
       )}
       {actionError && (
         <div className="repeater-banner repeater-banner-danger" role="alert">{actionError}</div>
       )}
 
-      {loading && <p className="muted repeater-pad" role="status">Loading saved tabs…</p>}
+      {loading && <p className="muted repeater-pad" role="status">{t('repeater.loadingTabs')}</p>}
 
       {!loading && !loadError && tabs.length === 0 && (
         <div className="repeater-empty">
-          <h2>No Repeater tabs yet</h2>
+          <h2>{t('repeater.empty.title')}</h2>
           <p className="muted">
-            Open a request from History with “Send to Repeater”, paste a raw request, or start from a blank one.
+            {t('repeater.empty.desc')}
           </p>
           <div className="repeater-empty-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setPasteOpen(true)}>Paste raw request</button>
-            <button type="button" className="btn" onClick={() => void newTab()}>New tab</button>
+            <button type="button" className="btn btn-primary" onClick={() => setPasteOpen(true)}>{t('repeater.pasteRaw')}</button>
+            <button type="button" className="btn" onClick={() => void newTab()}>{t('repeater.newTab')}</button>
           </div>
         </div>
       )}
@@ -413,51 +419,58 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                   className="btn btn-primary repeater-send-btn"
                   disabled={sendDisabled}
                   aria-describedby={analysis.blocking ? 'repeater-send-why' : undefined}
-                  title="Send once (Ctrl+Enter)"
+                  title={t('repeater.send.title')}
                   onClick={onSendClick}
                 >
-                  {phase === 'asking' ? 'Waiting for Chrome…' : phase === 'sending' ? 'Sending…' : 'Send'}
+                  {phase === 'asking'
+                    ? t('repeater.send.waiting')
+                    : phase === 'sending'
+                      ? t('repeater.send.sending')
+                      : t('repeater.send.label')}
                 </button>
               </div>
             </div>
             <div className="repeater-hint muted">
               <span>
-                Destination{' '}
+                {t('repeater.destination')}{' '}
                 <span className="mono">{targetOrigin(activeTab.target) ?? `${activeTab.target.scheme}://${formatHostPort(activeTab.target)}`}</span>
               </span>
               <span>
-                {hostAccess === true && 'Host access granted.'}
-                {hostAccess === false && 'Chrome will ask for host access when you send.'}
+                {hostAccess === true && t('repeater.hostAccess.granted')}
+                {hostAccess === false && t('repeater.hostAccess.ask')}
               </span>
               <span
                 className={`repeater-eol repeater-eol-${endings.kind}`}
-                title="Line endings in the current editor draft (including unsaved edits). Fetch serializes the request line and headers itself; stray CR/LF characters that differ from the draft's separator are marked in the editor."
+                title={t('repeater.eol.title')}
               >
-                Line endings: {endings.label}
-                {endings.kind === 'mixed' && endings.detail ? ` (${endings.detail})` : ''}
+                {t('repeater.eol.label', { label: localizedEndings.label })}
+                {endings.kind === 'mixed' && localizedEndings.detail ? ` (${localizedEndings.detail})` : ''}
               </span>
               <span className={`repeater-save repeater-save-${saveStatus.state}`} role="status">
-                {saveStatus.state === 'saving' ? 'Saving…' : saveStatus.state === 'error' ? 'Not saved' : 'Saved'}
+                {saveStatus.state === 'saving'
+                  ? t('repeater.save.saving')
+                  : saveStatus.state === 'error'
+                    ? t('repeater.save.notSaved')
+                    : t('repeater.save.saved')}
               </span>
             </div>
             {analysis.blocking && (
-              <p id="repeater-send-why" className="repeater-why">{analysis.explanation}</p>
+              <p id="repeater-send-why" className="repeater-why">{localizedExplanation}</p>
             )}
             {denied && (
               <div className="repeater-banner repeater-banner-warn" role="alert">
-                Chrome did not grant access to <span className="mono">{denied}</span>, so nothing was sent. The Repeater
-                needs host access to send there; press Send and allow it to continue.
+                {t('repeater.denied', { origin: denied })}
               </div>
             )}
             {sendError && (
               <div className="repeater-banner repeater-banner-danger" role="alert">
-                The request was not handed to the service worker: {sendError}
+                {t('repeater.sendError', { error: sendError })}
               </div>
             )}
             <RequestEditor
               key={activeTab.id}
               initialRaw={activeTab.raw}
-              label={`Raw request for ${activeTab.title}`}
+              label={t('repeater.editorLabel', { title: activeTab.title })}
               onChange={raw => updateTab(activeTab.id, { raw })}
               onSubmit={submit}
             />
@@ -465,16 +478,16 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
           </div>
 
           <div className="repeater-col repeater-col-result">
-            <section className="repeater-runs-wrap" aria-label="Runs">
+            <section className="repeater-runs-wrap" aria-label={t('repeater.runs.aria')}>
               <header className="repeater-section-head">
-                <h3>Runs</h3>
+                <h3>{t('repeater.runs.title')}</h3>
                 <span className="muted">
-                  {compareIds.length === 2 ? 'Two runs selected' : 'Tick two runs to compare them'}
+                  {compareIds.length === 2 ? t('repeater.runs.selectedTwo') : t('repeater.runs.tickTwo')}
                 </span>
               </header>
               {runsError && <div className="repeater-banner repeater-banner-danger" role="alert">{runsError}</div>}
               {runsLoading && runs.length === 0 ? (
-                <p className="muted repeater-pad" role="status">Loading runs…</p>
+                <p className="muted repeater-pad" role="status">{t('repeater.runs.loading')}</p>
               ) : (
                 <RunsList
                   runs={runs}
@@ -489,7 +502,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
               )}
             </section>
 
-            <div className="tab-strip repeater-detail-tabs" role="tablist" aria-label="Run details" onKeyDown={onTablistKeyDown}>
+            <div className="tab-strip repeater-detail-tabs" role="tablist" aria-label={t('repeater.detail.aria')} onKeyDown={onTablistKeyDown}>
               {(['response', 'sent', 'compare'] as const).map(key => (
                 <button
                   key={key}
@@ -500,7 +513,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                   className={`tab-btn ${detail === key ? 'is-active' : ''}`}
                   onClick={() => setDetail(key)}
                 >
-                  {key === 'response' ? 'Response' : key === 'sent' ? 'Sent headers' : 'Compare'}
+                  {t(`repeater.detail.${key}`)}
                 </button>
               ))}
             </div>
@@ -510,14 +523,14 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                 older && newer ? (
                   <RunComparisonView left={older} right={newer} />
                 ) : (
-                  <p className="muted repeater-pad">Tick two runs in the list to see how their responses differ.</p>
+                  <p className="muted repeater-pad">{t('repeater.detail.tickCompare')}</p>
                 )
               ) : viewRun ? (
                 detail === 'sent' ? <SentHeaders run={viewRun} /> : <ResponseView run={viewRun} />
               ) : (
                 <div className="repeater-empty repeater-empty-inline">
-                  <h2>No response yet</h2>
-                  <p className="muted">Press Send to run this request. Each run is saved with its response.</p>
+                  <h2>{t('repeater.detail.noResponseTitle')}</h2>
+                  <p className="muted">{t('repeater.detail.noResponseDesc')}</p>
                 </div>
               )}
             </div>
