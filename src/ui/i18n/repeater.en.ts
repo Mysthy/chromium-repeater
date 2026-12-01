@@ -49,6 +49,7 @@ export const REPEATER_EN = {
   'repeater.runs.checkAria': 'Compare run from {time}',
   'repeater.detail.aria': 'Run details',
   'repeater.detail.response': 'Response',
+  'repeater.detail.render': 'Render',
   'repeater.detail.sent': 'Sent headers',
   'repeater.detail.compare': 'Compare',
   'repeater.detail.tickCompare': 'Tick two runs in the list to see how their responses differ.',
@@ -154,4 +155,23 @@ export const REPEATER_EN = {
   'repeater.err.loadTabs': 'Could not load Repeater tabs.',
   'repeater.err.createTab': 'Could not create tab.',
   'repeater.err.closeTab': 'Could not close tab.',
+  'repeater.render.frameTitle': 'Rendered response preview',
+  'repeater.render.sandboxBadge': 'Sandbox · JS off',
+  'repeater.render.loadExternal': 'Load external CSS & images',
+  'repeater.render.loadExternalTitle':
+    'Off by default so rendering makes no network requests. Scripts remain blocked.',
+  'repeater.render.offlineHint': 'Offline preview: scripts and external requests are blocked.',
+  'repeater.render.externalWarn':
+    'External CSS and images enabled using {origin} as base URL. Scripts remain blocked.',
+  'repeater.render.capped': 'Showing only the first {limit} of {total} in Render.',
+  'repeater.render.truncated':
+    'The stored response body was truncated at the Settings size limit; rendered output may be incomplete.',
+  'repeater.render.unsupportedTitle': 'Preview unavailable for {mime}',
+  'repeater.render.unsupportedDesc':
+    'Render displays HTML pages and images. Inspect this response in the Response tab or force HTML preview.',
+  'repeater.render.openResponse': 'Open in Response',
+  'repeater.render.forceHtml': 'Render as HTML',
+  'repeater.render.exitForceHtml': 'Stop HTML override',
+  'repeater.render.imgError': 'Browser could not decode this image.',
+  'repeater.render.imgDims': '{width} × {height} px',
 } as const;

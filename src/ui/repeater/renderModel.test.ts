@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { utf8Encode } from '../../core/bytes';
+import {
+  buildSandboxHtml,
+  classifyRenderBody,
+  decodeBodyText,
+  escapeHtmlAttr,
+  extractCharset,
+  neutralizeMetaRefresh,
+  parseMimeBase,
+  safeBaseHref,
+} from './renderModel';
+
+test('parseMimeBase and extractCharset parse Content-Type headers', () => {
+  assert.equal(parseMimeBase('text/html; charset=UTF-8'), 'text/html');
+  assert.equal(parseMimeBase(' Application/XHTML+XML ; charset="windows-1251" '), 'application/xhtml+xml');
+  assert.equal(extractCharset('text/html; charset="windows-1251"'), 'windows-1251');
+  assert.equal(extractCharset('text/html; charset=iso-8859-1'), 'iso-8859-1');
+  assert.equal(extractCharset('text/html'), 'utf-8');
+});
+
+test('decodeBodyText decodes declared charsets and falls back to UTF-8 on invalid labels', () => {
+  const win1251 = new Uint8Array([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]); // "Привет" in windows-1251
+  assert.equal(decodeBodyText(win1251, 'text/html; charset=windows-1251'), 'Привет');
+  assert.equal(decodeBodyText(utf8Encode('Привет'), 'text/html; charset=nonexistent-charset'), 'Привет');
+});
+
+test('classifyRenderBody detects HTML, images, SVG, sniffed bodies, and unsupported MIME types', () => {
+  assert.deepEqual(classifyRenderBody('text/html; charset=utf-8', utf8Encode('<p>hi</p>')), {
+    kind: 'html',
+    mime: 'text/html',
+  });
+  assert.deepEqual(classifyRenderBody('application/xhtml+xml', utf8Encode('<html/>')), {
+    kind: 'html',
+    mime: 'application/xhtml+xml',
+  });
+  assert.deepEqual(classifyRenderBody('image/png', new Uint8Array([137, 80, 78, 71])), {
+    kind: 'image',
+    mime: 'image/png',
+  });
+  assert.deepEqual(classifyRenderBody('image/svg+xml', utf8Encode('<svg/>')), {
+    kind: 'image',
+    mime: 'image/svg+xml',
+  });
+  assert.deepEqual(classifyRenderBody('', utf8Encode('  <!DOCTYPE html><html><body>x</body></html>')), {
+    kind: 'html',
+    mime: 'text/html',
+  });
+  assert.deepEqual(classifyRenderBody('application/octet-stream', utf8Encode('<svg viewBox="0 0 10 10"/>')), {
+    kind: 'image',
+    mime: 'image/svg+xml',
+  });
+  assert.deepEqual(classifyRenderBody('application/json', utf8Encode('{"ok":true}')), {
+    kind: 'unsupported',
+    mime: 'application/json',
+  });
+});
+
+test('safeBaseHref allows only http/https URLs and rejects unsafe schemes', () => {
+  assert.equal(safeBaseHref('https://example.com/login?next=1'), 'https://example.com/login?next=1');
+  assert.equal(safeBaseHref('http://127.0.0.1:8787/test'), 'http://127.0.0.1:8787/test');
+  assert.equal(safeBaseHref('javascript:alert(1)'), null);
+  assert.equal(safeBaseHref('chrome-extension://abc/app.html'), null);
+  assert.equal(safeBaseHref('not a url'), null);
+});
+
+test('neutralizeMetaRefresh blocks http-equiv refresh redirects case-insensitively', () => {
+  const input = '<meta content="0;url=https://evil.example" HTTP-EQUIV="Refresh"><meta name="x" content="y">';
+  const out = neutralizeMetaRefresh(input);
+  assert.ok(!/http-equiv\s*=\s*["']?refresh/i.test(out));
+  assert.ok(out.includes('data-blocked-equiv="Refresh"'));
+  assert.ok(out.includes('<meta name="x" content="y">'));
+});
+
+test('buildSandboxHtml injects strict offline CSP by default and relaxed external CSP + base only on opt-in', () => {
+  const raw = '<!doctype html><html><head><title>Test</title></head><body><h1>Hi</h1></body></html>';
+  const offline = buildSandboxHtml(raw, { baseUrl: 'https://example.com/app/page', allowExternal: false });
+  assert.ok(offline.includes('<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:;">'));
+  assert.ok(!offline.includes('<base '));
+
+  const external = buildSandboxHtml(raw, { baseUrl: 'https://example.com/app/a"b', allowExternal: true });
+  assert.ok(external.includes("style-src 'unsafe-inline' http: https: data:; img-src http: https: data:;"));
+  assert.ok(external.includes('<base href="https://example.com/app/a%22b">'));
+  assert.equal(escapeHtmlAttr('&"<>'), '&amp;&quot;&lt;&gt;');
+
+  const fragment = '<div>Hello</div>';
+  assert.ok(buildSandboxHtml(fragment, { allowExternal: false }).startsWith('<head><meta http-equiv="Content-Security-Policy"'));
+});

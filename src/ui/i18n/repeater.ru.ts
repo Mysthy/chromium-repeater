@@ -51,6 +51,7 @@ export const REPEATER_RU: Record<keyof typeof REPEATER_EN, string> = {
   'repeater.runs.checkAria': 'Сравнить запуск от {time}',
   'repeater.detail.aria': 'Детали запуска',
   'repeater.detail.response': 'Ответ',
+  'repeater.detail.render': 'Рендер',
   'repeater.detail.sent': 'Отправленные заголовки',
   'repeater.detail.compare': 'Сравнение',
   'repeater.detail.tickCompare': 'Отметьте два запуска в списке, чтобы сравнить их ответы.',
@@ -155,4 +156,23 @@ export const REPEATER_RU: Record<keyof typeof REPEATER_EN, string> = {
   'repeater.err.loadTabs': 'Не удалось загрузить вкладки Повторителя.',
   'repeater.err.createTab': 'Не удалось создать вкладку.',
   'repeater.err.closeTab': 'Не удалось закрыть вкладку.',
+  'repeater.render.frameTitle': 'Предпросмотр отрендеренного ответа',
+  'repeater.render.sandboxBadge': 'Песочница · JS выкл.',
+  'repeater.render.loadExternal': 'Подгружать внешние CSS и изображения',
+  'repeater.render.loadExternalTitle':
+    'По умолчанию выключено, чтобы рендер не делал сетевых запросов. Скрипты всегда заблокированы.',
+  'repeater.render.offlineHint': 'Офлайн-предпросмотр: скрипты и внешние запросы заблокированы.',
+  'repeater.render.externalWarn':
+    'Подгрузка внешних CSS и изображений включена (базовый URL: {origin}). Скрипты по-прежнему заблокированы.',
+  'repeater.render.capped': 'В рендере показаны только первые {limit} из {total}.',
+  'repeater.render.truncated':
+    'Сохранённое тело ответа обрезано по лимиту в Настройках; рендер может быть неполным.',
+  'repeater.render.unsupportedTitle': 'Рендер недоступен для {mime}',
+  'repeater.render.unsupportedDesc':
+    'Раздел «Рендер» отображает HTML-страницы и изображения. Просмотрите ответ на вкладке «Ответ» или включите принудительный рендер HTML.',
+  'repeater.render.openResponse': 'Открыть в «Ответ»',
+  'repeater.render.forceHtml': 'Рендерить как HTML',
+  'repeater.render.exitForceHtml': 'Отменить HTML-режим',
+  'repeater.render.imgError': 'Браузер не смог декодировать это изображение.',
+  'repeater.render.imgDims': '{width} × {height} px',
 };

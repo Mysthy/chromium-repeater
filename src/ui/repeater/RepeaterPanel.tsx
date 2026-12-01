@@ -8,6 +8,7 @@ import { sendMessage } from '../lib/runtime';
 import '../styles/repeater.css';
 import { LintPanel } from './LintPanel';
 import { PasteDialog, type CreateResult } from './PasteDialog';
+import { RenderView } from './RenderView';
 import { RequestEditor } from './RequestEditor';
 import { ResponseView, SentHeaders } from './ResponseView';
 import { RunComparisonView } from './RunComparison';
@@ -30,7 +31,7 @@ import { onTablistKeyDown } from './tablist';
 import { TabSaver, type SaveStatus } from './tabSaver';
 import { useRuns } from './useRuns';
 
-type Detail = 'response' | 'sent' | 'compare';
+type Detail = 'response' | 'render' | 'sent' | 'compare';
 
 const message = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -507,7 +508,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
             </section>
 
             <div className="tab-strip repeater-detail-tabs" role="tablist" aria-label={t('repeater.detail.aria')} onKeyDown={onTablistKeyDown}>
-              {(['response', 'sent', 'compare'] as const).map(key => (
+              {(['response', 'render', 'sent', 'compare'] as const).map(key => (
                 <button
                   key={key}
                   type="button"
@@ -530,7 +531,13 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                   <p className="muted repeater-pad">{t('repeater.detail.tickCompare')}</p>
                 )
               ) : viewRun ? (
-                detail === 'sent' ? <SentHeaders run={viewRun} /> : <ResponseView run={viewRun} />
+                detail === 'sent' ? (
+                  <SentHeaders run={viewRun} />
+                ) : detail === 'render' ? (
+                  <RenderView key={viewRun.id} run={viewRun} onShowResponse={() => setDetail('response')} />
+                ) : (
+                  <ResponseView run={viewRun} />
+                )
               ) : (
                 <div className="repeater-empty repeater-empty-inline">
                   <h2>{t('repeater.detail.noResponseTitle')}</h2>
