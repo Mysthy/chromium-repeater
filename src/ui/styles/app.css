@@ -702,6 +702,29 @@ textarea:focus-visible {
   min-height: 0;
 }
 
+.history-compare-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.history-compare {
+  flex: 1 1 50%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.history-compare-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
 .history-grid-wrapper {
   display: flex;
   flex-direction: column;

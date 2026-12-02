@@ -15,7 +15,7 @@ import { DEFAULT_MAX_REGEX_LENGTH, planSend, type PlanContext, type SendPlan } f
 import { installRule, removeRule, sweepSessionRules } from './rules';
 import { addRun, updateRun } from './store';
 
-export const SEND_TIMEOUT_MS = 60_000;
+const SEND_TIMEOUT_MS = 60_000;
 /** How long to wait for webRequest to report a redirect that fetch hid behind an opaque response. */
 const WEBREQUEST_GRACE_MS = 500;
 const KEEPALIVE_MS = 20_000;

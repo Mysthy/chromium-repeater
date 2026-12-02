@@ -1,5 +1,7 @@
 # Hyperplan: расширение Chromium — аналог Repeater и HTTP History из Burp Suite
 
+Продолжение плана после разбора лабораторных PortSwigger описано в [архитектуре vNext](ARCHITECTURE_VNEXT.md).
+
 ## Вопрос и раскрытие
 Архитектура MV3-расширения для Chromium с двумя инструментами Burp: HTTP History (журнал запросов/ответов с телами, фильтрами, экспортом) и Repeater (правка сырого HTTP, отправка, вкладки, сравнение ответов).
 

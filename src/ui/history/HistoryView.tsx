@@ -13,6 +13,7 @@ import { ExchangeInspector } from './ExchangeInspector';
 import { exportFilteredHistory, type ExportFormat } from './export';
 import { DEFAULT_HISTORY_FILTER, filterExchanges, type HistoryFilter } from './filter';
 import { FilterBar } from './FilterBar';
+import { HistoryComparison } from './HistoryComparison';
 import { HistoryGrid } from './HistoryGrid';
 import { LiveCaptureControl } from './LiveCaptureControl';
 import { RecordingsPanel } from './RecordingsPanel';
@@ -50,6 +51,8 @@ export function HistoryView(props: HistoryViewProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState(0);
+  const [baselineId, setBaselineId] = useState<string | null>(null);
+  const [comparisonId, setComparisonId] = useState<string | null>(null);
 
   const [streamStatus, setStreamStatus] = useState<'live' | 'reconnecting' | 'local'>(() =>
     typeof chrome !== 'undefined' && Boolean(chrome.runtime?.connect) ? 'reconnecting' : 'local',
@@ -208,6 +211,8 @@ export function HistoryView(props: HistoryViewProps) {
         }
       } else if (event.type === 'exchanges-removed') {
         storageChanged = true;
+        setBaselineId(id => id && event.ids.includes(id) ? null : id);
+        setComparisonId(id => id && event.ids.includes(id) ? null : id);
         if (currentSelected && event.ids.includes(currentSelected)) {
           selectedRemoved = true;
           selectedUpdated = false;
@@ -215,6 +220,8 @@ export function HistoryView(props: HistoryViewProps) {
       } else if (event.type === 'cleared') {
         storageChanged = true;
         clearedSeen = true;
+        setBaselineId(null);
+        setComparisonId(null);
         if (currentSelected) {
           selectedRemoved = true;
           selectedUpdated = false;
@@ -699,6 +706,8 @@ export function HistoryView(props: HistoryViewProps) {
 
   const summaries = storeState.items;
   const hasMore = storeState.hasMore;
+  const selectedIndex = selectedId === null ? undefined : storeState.indexById.get(selectedId);
+  const comparableId = selectedIndex !== undefined && summaries[selectedIndex].kind === 'exchange' ? selectedId : null;
 
   const filteredRows = useMemo(
     () => filterExchanges(summaries, effectiveFilter),
@@ -803,6 +812,8 @@ export function HistoryView(props: HistoryViewProps) {
           return next;
         });
         setSelectedId(null);
+        setBaselineId(null);
+        setComparisonId(null);
         setConfirmClear(false);
         void refreshRecordings();
         onStorageChanged?.();
@@ -1009,7 +1020,46 @@ export function HistoryView(props: HistoryViewProps) {
           unseenNewCount={unseenNewCount}
           onJumpNewest={() => setUnseenNewCount(0)}
         />
-        <ExchangeInspector selectedId={selectedId} selectedVersion={selectedVersion} />
+        <div className="history-compare-controls">
+          <button
+            type="button" className="btn btn-sm"
+            disabled={!comparableId || comparableId === baselineId}
+            onClick={() => {
+              setBaselineId(comparableId);
+              setComparisonId(null);
+            }}
+          >
+            {t('history.compare.pin')}
+          </button>
+          {baselineId && (
+            <>
+              <button
+                type="button" className="btn btn-sm btn-primary"
+                disabled={!comparableId || comparableId === baselineId}
+                onClick={() => setComparisonId(comparableId)}
+              >
+                {t('history.compare.compare')}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => {
+                setBaselineId(null);
+                setComparisonId(null);
+              }}>
+                {t('history.compare.clear')}
+              </button>
+              <span className="muted" role="status">{t('history.compare.pinned')}</span>
+            </>
+          )}
+        </div>
+        {baselineId && comparisonId ? (
+          <HistoryComparison
+            key={JSON.stringify([baselineId, comparisonId])}
+            leftId={baselineId}
+            rightId={comparisonId}
+            onClose={() => setComparisonId(null)}
+          />
+        ) : (
+          <ExchangeInspector selectedId={selectedId} selectedVersion={selectedVersion} />
+        )}
       </div>
     </div>
   );

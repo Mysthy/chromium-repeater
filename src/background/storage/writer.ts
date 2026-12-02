@@ -15,7 +15,7 @@ import type { Settings } from '../../shared/settings';
 
 type Db = IDBPDatabase<RepeaterDB>;
 type PruneTx = IDBPTransaction<RepeaterDB, ['exchanges', 'bodies', 'meta'], 'readwrite'>;
-export const BODY_BYTES_META_KEY = 'bodyStoreBytes';
+const BODY_BYTES_META_KEY = 'bodyStoreBytes';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DELETE_CHUNK = 500;
 const MAX_BACKOFF_MS = 30_000;

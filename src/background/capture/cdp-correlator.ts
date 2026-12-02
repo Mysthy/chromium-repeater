@@ -23,7 +23,7 @@ export interface CdpCorrelatorOptions {
 }
 export interface CdpEvent { sessionId?: string; method: string; params: any }
 
-export const MAIN_SESSION = 'main';
+const MAIN_SESSION = 'main';
 const MAX_EXTRAS_PER_CHAIN = 16;
 const MAX_STUB_CHAINS = 2000;
 const MAX_CHAINS = 20000;
@@ -84,7 +84,7 @@ const statusCompatible = (status: number | undefined, wire: unknown): boolean =>
 
 const PROTOCOLS: Record<string, string> = { 'http/1.0': 'HTTP/1.0', 'http/1.1': 'HTTP/1.1', h2: 'HTTP/2', h3: 'HTTP/3', spdy: 'SPDY' };
 
-export function headersFromObject(obj: Record<string, unknown> | undefined): Header[] {
+function headersFromObject(obj: Record<string, unknown> | undefined): Header[] {
   const out: Header[] = [];
   for (const [name, value] of Object.entries(obj ?? {})) {
     for (const part of String(value).split('\n')) out.push({ name, value: part });

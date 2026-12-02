@@ -10,7 +10,7 @@ export const RULE_ID_BASE = 100000;
 const RULE_ID_SPAN = 1_000_000;
 
 /** RuleCondition.requestMethods values (lowercase) accepted by declarativeNetRequest. */
-export const DNR_REQUEST_METHODS: readonly string[] = ['connect', 'delete', 'get', 'head', 'options', 'patch', 'post', 'put'];
+const DNR_REQUEST_METHODS: readonly string[] = ['connect', 'delete', 'get', 'head', 'options', 'patch', 'post', 'put'];
 export const isDnrMethod = (method: string): boolean => DNR_REQUEST_METHODS.includes(canonicalMethod(method).toLowerCase());
 
 /** Escapes every RE2 metacharacter so the result matches exactly the given literal text. */

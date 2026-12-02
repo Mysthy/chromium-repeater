@@ -21,12 +21,14 @@ export async function* streamEntriesFromDb(
         let requestBody: Uint8Array | undefined;
         let responseBody: Uint8Array | undefined;
         if (includeBodies) {
-          if (exchange.requestBody.state === 'captured' && exchange.requestBody.bodyId) {
-            requestBody = (await db.get('bodies', exchange.requestBody.bodyId))?.data;
-          }
-          if (exchange.responseBody.state === 'captured' && exchange.responseBody.bodyId) {
-            responseBody = (await db.get('bodies', exchange.responseBody.bodyId))?.data;
-          }
+          const reqId = exchange.requestBody.state === 'captured' ? exchange.requestBody.bodyId : undefined;
+          const resId = exchange.responseBody.state === 'captured' ? exchange.responseBody.bodyId : undefined;
+          const [reqRecord, resRecord] = await Promise.all([
+            reqId ? db.get('bodies', reqId) : Promise.resolve(undefined),
+            resId ? db.get('bodies', resId) : Promise.resolve(undefined),
+          ]);
+          requestBody = reqRecord?.data;
+          responseBody = resRecord?.data;
         }
         yield { exchange, requestBody, responseBody };
       }

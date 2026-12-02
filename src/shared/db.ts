@@ -101,6 +101,33 @@ async function withDb<T>(run: (db: Database) => Promise<T>): Promise<T> {
 }
 export const getExchange = (id: string) => withDb(db => db.get('exchanges', id));
 export const getBody = (id: string) => withDb(db => db.get('bodies', id));
+
+export interface CapturedResponseSnapshot {
+  exchange: Exchange;
+  body?: BodyRecord;
+}
+
+export function readResponsePair(leftId: string, rightId: string) {
+  return withDb(async db => {
+    const tx = db.transaction(['exchanges', 'bodies'], 'readonly');
+    const exchanges = tx.objectStore('exchanges');
+    const bodies = tx.objectStore('bodies');
+    async function read(id: string): Promise<CapturedResponseSnapshot | undefined> {
+      const exchange = await exchanges.get(id);
+      if (exchange?.kind !== 'exchange') return undefined;
+      const { state, bodyId } = exchange.responseBody;
+      const body = state === 'captured' && bodyId ? await bodies.get(bodyId) : undefined;
+      return {
+        exchange,
+        body: body?.exchangeId === exchange.id && body.part === 'response' ? body : undefined,
+      };
+    }
+    const pair = await Promise.all([read(leftId), read(rightId)] as const);
+    await tx.done;
+    return pair;
+  });
+}
+
 export const listRecordings = () => withDb(db => db.getAll('recordings'));
 export const listRepeaterTabs = () => withDb(db => db.getAllFromIndex('repeaterTabs', 'by-order'));
 export const listRunsForTab = (tabId: string) => withDb(db => db.getAllFromIndex('repeaterRuns', 'by-tab', tabId));

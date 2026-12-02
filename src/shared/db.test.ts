@@ -3,9 +3,33 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { deleteDB, openDB } from 'idb';
 import { DB_NAME, DB_VERSION, MIGRATIONS, closeSharedDb, deleteRepeaterTab, getBody, getExchange, listExchangesPage,
-  listRecordings, listRepeaterTabs, listRunsForTab, openDb, putRepeaterTab, upgradeDatabase, type Migration, type RepeaterDB } from './db';
+  listRecordings, listRepeaterTabs, listRunsForTab, openDb, putRepeaterTab, readResponsePair, upgradeDatabase, type Migration, type RepeaterDB } from './db';
 import { exchange } from '../test/exchange';
 import type { RepeaterTab } from './model';
+
+test('loads comparison records across recordings and rejects bodies belonging to a different exchange', async () => {
+  await deleteDB(DB_NAME);
+  const db = await openDb();
+  try {
+    const responseBody = { state: 'captured', bodyId: 'one-body' } as const;
+    await db.put('exchanges', exchange({ id: 'one', recordingId: 'r1', responseBody }));
+    await db.put('exchanges', exchange({ id: 'two', recordingId: 'r2', responseBody }));
+    await db.put('bodies', {
+      id: 'one-body', exchangeId: 'one', part: 'response', data: Uint8Array.of(42), size: 1, createdAt: 1, lastAccessedAt: 1,
+    });
+    const [one, two] = await readResponsePair('one', 'two');
+    assert.equal(one?.exchange.recordingId, 'r1');
+    assert.deepEqual(one?.body?.data, Uint8Array.of(42));
+    assert.equal(two?.exchange.recordingId, 'r2');
+    assert.equal(two?.body, undefined);
+    await db.delete('exchanges', 'one');
+    assert.equal((await readResponsePair('one', 'two'))[0], undefined);
+  } finally {
+    db.close();
+    await closeSharedDb();
+    await deleteDB(DB_NAME);
+  }
+});
 
 test('migrates from version zero, creates every key/index, retains records on reopen', async () => {
   await deleteDB(DB_NAME);

@@ -10,7 +10,7 @@ import { CdpCorrelator } from './cdp-correlator';
 import type { CollectorRegistry } from './collector-registry';
 import type { BodyReadResult, CaptureSink, CorrelatorAction } from './types';
 
-export const CDP_VERSION = '1.3';
+const CDP_VERSION = '1.3';
 const BUDGET_TIMEOUT_MS = 30_000;
 const STALE_MS = 120_000;
 const SWEEP_EVERY_MS = 30_000;
