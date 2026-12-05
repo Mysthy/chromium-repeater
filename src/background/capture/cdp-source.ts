@@ -22,6 +22,8 @@ const SWEEP_EVERY_MS = 30_000;
  * the page that a service worker answers are still seen from the page target.
  */
 const CHILD_TARGET_TYPES = new Set(['page', 'iframe', 'worker']);
+/** Pause every request before it is sent (Request stage). Responses are not intercepted in this version. */
+const FETCH_PARAMS = { patterns: [{ requestStage: 'Request' as const }] };
 
 export interface CdpSourceDeps {
   registry: CollectorRegistry;
@@ -33,6 +35,8 @@ export interface CdpSourceDeps {
   onDetached: (tabId: number, reason: string) => void;
   /** Called for every event of a tab, to track lastEventAt. */
   onActivity?: (tabId: number) => void;
+  /** Fetch-domain events (intercept). sessionId names the child target the request paused on, if any. */
+  onFetchEvent?: (tabId: number, sessionId: string | undefined, method: string, params: unknown) => void;
 }
 
 interface TabSession {
@@ -41,6 +45,8 @@ interface TabSession {
   correlator: CdpCorrelator;
   children: Set<string>;
   lastSweepAt: number;
+  /** Intercept is arming this tab: Fetch.enable is (re)applied to the main target and every child. */
+  fetch: boolean;
 }
 
 type Debuggee = chrome.debugger.Debuggee;
@@ -72,7 +78,7 @@ export class CdpSource {
     if (this.sessions.has(tabId) || this.starting.has(tabId)) throw new Error('Already capturing this tab');
     const settings = this.deps.getSettings();
     const session: TabSession = {
-      tabId, recordingId: opts.recordingId, children: new Set(), lastSweepAt: this.now(),
+      tabId, recordingId: opts.recordingId, children: new Set(), lastSweepAt: this.now(), fetch: false,
       correlator: new CdpCorrelator({ recordingId: opts.recordingId, tabId, settings, now: this.now,
         ...(opts.flags ? { baseFlags: opts.flags } : {}) }),
     };
@@ -157,6 +163,11 @@ export class CdpSource {
       }
       return;
     }
+    if (method.startsWith('Fetch.')) {
+      this.deps.onActivity?.(tabId);
+      this.deps.onFetchEvent?.(tabId, source.sessionId, method, params);
+      return;
+    }
     if (!method.startsWith('Network.')) return;
     const p = (params ?? {}) as any;
     const requestId = p.requestId;
@@ -203,9 +214,29 @@ export class CdpSource {
       await chrome.debugger.sendCommand(target, 'Network.enable', networkEnableParams(settings));
       await chrome.debugger.sendCommand(target, 'Target.setAutoAttach',
         { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+      if (session.fetch) await chrome.debugger.sendCommand(target, 'Fetch.enable', FETCH_PARAMS);
     } catch { /* best effort: the child may already be gone */ }
     if (params?.waitingForDebugger) {
       try { await chrome.debugger.sendCommand(target, 'Runtime.runIfWaitingForDebugger'); } catch { /* ignore */ }
+    }
+  }
+
+  /**
+   * Arms or disarms the Fetch domain (request interception) on a captured tab and its children. Throws
+   * when the tab is not captured in cdp mode: intercept has no debugger session to attach Fetch to.
+   * Best-effort per target — a child that vanished mid-call is skipped, not fatal.
+   */
+  async setFetchEnabled(tabId: number, enabled: boolean): Promise<void> {
+    const session = this.sessions.get(tabId);
+    if (!session) throw new Error('This tab is not being captured in debugger mode');
+    session.fetch = enabled;
+    const targets: DebuggerSession[] = [{ tabId },
+      ...[...session.children].map(sessionId => ({ tabId, sessionId }))];
+    for (const target of targets) {
+      try {
+        if (enabled) await chrome.debugger.sendCommand(target, 'Fetch.enable', FETCH_PARAMS);
+        else await chrome.debugger.sendCommand(target, 'Fetch.disable');
+      } catch { /* best effort: the target may be gone */ }
     }
   }
 

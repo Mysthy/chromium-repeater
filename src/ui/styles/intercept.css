@@ -1,0 +1,50 @@
+/* Intercept (M11). Left rail: armed tabs + the paused queue; right: the editable request. Built on tokens.css. */
+
+.intercept-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) 1fr;
+  gap: 1px;
+  height: 100%;
+  min-height: 0;
+  background: var(--border);
+}
+.intercept-side,
+.intercept-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-1);
+  min-height: 0;
+}
+.intercept-side { overflow: auto; }
+
+.intercept-block { display: flex; flex-direction: column; gap: 8px; }
+.intercept-queue { min-height: 0; flex: 1; }
+.intercept-head { font-size: 13px; margin: 0; color: var(--text-dim); }
+.intercept-note { font-size: 12px; color: var(--text-muted); margin: 0; }
+.empty-note { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
+
+.intercept-tab-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.intercept-tab-row .mono { flex: 1; }
+
+.intercept-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.intercept-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-2); color: inherit; cursor: pointer;
+}
+.intercept-item:hover { background: var(--row-hover); }
+.intercept-item.is-selected { background: var(--row-selected); border-color: var(--accent, var(--border)); }
+.intercept-item-method { font-size: 11px; min-width: 48px; color: var(--text-dim); }
+.intercept-item-url { flex: 1; font-size: 12px; }
+
+.intercept-main { overflow: hidden; }
+.intercept-main-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.intercept-main-head > .mono { flex: 1; font-size: 12px; color: var(--text-dim); }
+.intercept-actions { display: flex; gap: 8px; }
+.intercept-select-hint { padding: 24px 8px; }
+.intercept-error { color: var(--danger-text); font-size: 12px; margin: 0; }
+
+.intercept-main .repeater-editor { flex: 1; min-height: 0; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; }

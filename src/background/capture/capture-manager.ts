@@ -33,6 +33,8 @@ export interface CaptureManagerDeps {
   /** Awaited by webRequest listeners before they act (boot: settings + recovery). */
   ready?: () => Promise<unknown>;
   newId?: () => string;
+  /** Forwards CDP Fetch-domain events to the intercept service (set once it exists). */
+  onFetchEvent?: (tabId: number, sessionId: string | undefined, method: string, params: unknown) => void;
 }
 
 const PERSIST_EVERY_MS = 5000;
@@ -65,6 +67,7 @@ export class CaptureManager {
       budget: () => this.budget(),
       onDetached: (tabId, reason) => { void this.handleDetached(tabId, reason); },
       onActivity: tabId => this.touch(tabId),
+      ...(deps.onFetchEvent ? { onFetchEvent: deps.onFetchEvent } : {}),
     });
     this.webRequestCorrelator = new WebRequestCorrelator({
       settings: deps.getSettings(), now: this.now,
@@ -179,10 +182,16 @@ export class CaptureManager {
     for (const entry of this.tabs.values()) if (entry.recording) this.deps.writer.putRecording(entry.recording);
   }
 
-  /** chrome.webNavigation.onCreatedNavigationTarget: popups of a recorded cdp tab are recorded too. */
+  /**
+   * chrome.webNavigation.onCreatedNavigationTarget: a tab opened from a recorded tab (window.open,
+   * target=_blank, middle-click) is recorded too, in the same mode its opener uses. This keeps recording
+   * scoped to the tab the user started on and the tabs that branch off it — and nothing else. It chains:
+   * the child is itself a recorded tab, so tabs it opens are recorded in turn.
+   */
   async onPopup(sourceTabId: number, tabId: number): Promise<void> {
-    if (this.modeOf(sourceTabId) !== 'cdp' || this.tabs.has(tabId)) return;
-    await this.start(tabId, 'cdp', { popup: true });
+    const parentMode = this.modeOf(sourceTabId);
+    if (parentMode === 'off' || this.tabs.has(tabId)) return;
+    await this.start(tabId, parentMode, { popup: true });
   }
 
   /**

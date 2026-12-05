@@ -71,6 +71,16 @@ export function IntruderIcon() {
   );
 }
 
+export function InterceptIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 8h3M10.5 8h3" />
+      <path d="M8 2.5v3M8 10.5v3" />
+      <rect x="5.4" y="5.4" width="5.2" height="5.2" rx="1" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>

@@ -1,8 +1,8 @@
 import type { AttackType } from '../core/intruder/attack';
 import type { PayloadSetConfig } from '../core/intruder/config';
 import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
-import type { CaptureSource, ExchangeSummary, IntruderAttackStatus, IntruderResult,
-  RepeaterRunStatus, RepeaterTarget } from './model';
+import type { CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabState, IntruderAttackStatus,
+  IntruderResult, RepeaterRunStatus, RepeaterTarget } from './model';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -21,7 +21,10 @@ export type PortMessage =
   | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus }
   | { type: 'intruder-progress'; attackId: string; status: IntruderAttackStatus;
       done: number; sent: number; skipped: number; errors: number; total: number }
-  | { type: 'intruder-result'; attackId: string; result: IntruderResult };
+  | { type: 'intruder-result'; attackId: string; result: IntruderResult }
+  | { type: 'intercept-state'; tabs: InterceptTabState[] }
+  | { type: 'intercept-paused'; request: InterceptedRequest }
+  | { type: 'intercept-resolved'; tabId: number; id: string; action: 'forward' | 'drop' };
 
 type Failure = { ok: false; error: string };
 type Route<Request, Result = object> = { request: Request; response: ({ ok: true } & Result) | Failure };
@@ -50,6 +53,12 @@ export interface RequestMap {
   'intruder/resume': Route<{ attackId: string }>;
   'intruder/stop': Route<{ attackId: string }>;
   'intruder/delete': Route<{ attackId: string }>;
+  'intercept/enable': Route<{ tabId: number }>;
+  'intercept/disable': Route<{ tabId: number }>;
+  'intercept/state': Route<Empty, { tabs: InterceptTabState[]; pending: InterceptedRequest[] }>;
+  'intercept/forward': Route<{ tabId: number; id: string; raw?: string }>;
+  'intercept/drop': Route<{ tabId: number; id: string }>;
+  'intercept/forward-all': Route<{ tabId: number }>;
   'settings/changed': Route<Empty>;
 }
 export type RuntimeRequest = {
@@ -117,6 +126,13 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
     case 'intruder/resume':
     case 'intruder/stop':
     case 'intruder/delete': return typeof x.attackId === 'string' && !!x.attackId;
+    case 'intercept/enable':
+    case 'intercept/disable':
+    case 'intercept/forward-all': return validTab(x.tabId);
+    case 'intercept/state': return true;
+    case 'intercept/forward':
+    case 'intercept/drop': return validTab(x.tabId) && typeof x.id === 'string' && !!x.id
+      && (x.type === 'intercept/drop' || x.raw === undefined || typeof x.raw === 'string');
     default: return false;
   }
 }

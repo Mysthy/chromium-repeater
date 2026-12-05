@@ -365,6 +365,16 @@ describe('CDP capture end to end', () => {
     expect((await states()).map(s => s.tabId).sort()).toEqual([1, 2]);
   });
 
+  it('a tab opened from a webRequest-recorded tab is recorded in webRequest mode too', async () => {
+    await boot();
+    mock.hostPermission = true;
+    await request({ type: 'capture/start', tabId: 1, mode: 'webRequest' });
+    chromeMock.webNavigation.onCreatedNavigationTarget.emit({ sourceTabId: 1, tabId: 2 });
+    await settle();
+    const child = (await states()).find(s => s.tabId === 2);
+    expect(child).toMatchObject({ tabId: 2, mode: 'webRequest' });
+  });
+
   it('history/clear wipes the store and broadcasts cleared', async () => {
     await boot();
     await request({ type: 'capture/start', tabId: 1 });

@@ -10,6 +10,7 @@ import { CaptureManager } from './capture/capture-manager';
 import { registerWebRequestListeners } from './capture/webrequest-source';
 import { onBootHooks, runBootHooks } from './recovery';
 import { deleteIntruderAttack } from '../shared/db';
+import { InterceptService } from './intercept/service';
 import { IntruderService } from './intruder/service';
 import { RepeaterCorrelator } from './repeater/correlate';
 import { registerRepeaterListeners } from './repeater/listeners';
@@ -31,6 +32,7 @@ export interface BackgroundContext {
   writer: StorageWriter;
   manager: CaptureManager;
   intruder: IntruderService;
+  intercept: InterceptService;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
   /** Runtime message handlers. */
@@ -71,8 +73,18 @@ export function startBackground(): BackgroundContext {
   const writer = new StorageWriter({ getSettings: () => settings.get(), broadcast });
   // `init` is assigned below, after the listeners are registered; the closures only read it later.
   let init: Promise<void> = Promise.resolve();
-  const manager = new CaptureManager({ writer, getSettings: () => settings.get(), broadcast, ready: () => init });
+  // `intercept` is constructed just below but needs `manager.cdp`; the forwarder reads it lazily.
+  let intercept: InterceptService | undefined;
+  const manager = new CaptureManager({
+    writer, getSettings: () => settings.get(), broadcast, ready: () => init,
+    onFetchEvent: (tabId, sessionId, method, params) => intercept?.onFetchEvent(tabId, sessionId, method, params),
+  });
   settings.onChange(next => manager.settingsChanged(next));
+  intercept = new InterceptService({
+    cdp: manager.cdp,
+    send: (target, method, params) => chrome.debugger.sendCommand(target as chrome.debugger.DebuggerSession, method, params),
+    broadcast,
+  });
 
   const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
@@ -128,6 +140,37 @@ export function startBackground(): BackgroundContext {
       await deleteIntruderAttack(request.attackId);
       return { ok: true };
     },
+    async 'intercept/enable'(request) {
+      try {
+        await intercept!.enable(request.tabId);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'intercept/disable'(request) {
+      await intercept!.disable(request.tabId);
+      return { ok: true };
+    },
+    async 'intercept/state'() {
+      return { ok: true, ...intercept!.state() };
+    },
+    async 'intercept/forward'(request) {
+      try {
+        await intercept!.forward(request.tabId, request.id, request.raw);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'intercept/drop'(request) {
+      await intercept!.drop(request.tabId, request.id);
+      return { ok: true };
+    },
+    async 'intercept/forward-all'(request) {
+      await intercept!.forwardAll(request.tabId);
+      return { ok: true };
+    },
   };
 
   // ---- listeners: all registered synchronously ---------------------------
@@ -163,7 +206,10 @@ export function startBackground(): BackgroundContext {
     void init.then(() => manager.cdp.handleEvent(source, method, params));
   });
   chrome.debugger.onDetach.addListener((source, reason) => {
-    void init.then(() => manager.cdp.handleDetach(source, reason));
+    void init.then(() => {
+      manager.cdp.handleDetach(source, reason);
+      if (source.tabId !== undefined) intercept?.closeTab(source.tabId);
+    });
   });
   registerWebRequestListeners(manager.webRequest);
   registerRepeaterListeners(repeaterCorrelator);
@@ -171,7 +217,7 @@ export function startBackground(): BackgroundContext {
     void init.then(() => manager.onPopup(details.sourceTabId, details.tabId));
   });
   chrome.tabs.onRemoved.addListener(tabId => {
-    void init.then(() => manager.onTabRemoved(tabId));
+    void init.then(() => { void manager.onTabRemoved(tabId); intercept?.closeTab(tabId); });
   });
   chrome.permissions.onRemoved.addListener(removed => {
     void init.then(() => manager.onPermissionsRemoved(removed));
@@ -195,6 +241,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, intercept: intercept!, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }

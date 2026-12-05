@@ -91,6 +91,21 @@ test('intruder control messages need a non-empty attack id', () => {
   }
 });
 
+test('intercept messages validate tab id and request id', () => {
+  for (const type of ['intercept/enable', 'intercept/disable', 'intercept/forward-all']) {
+    assert.ok(isRuntimeRequest({ type, tabId: 0 }), type);
+    for (const tabId of [-1, '1', 1.5, null, undefined]) assert.equal(isRuntimeRequest({ type, tabId }), false, type + String(tabId));
+  }
+  assert.ok(isRuntimeRequest({ type: 'intercept/state' }));
+  assert.ok(isRuntimeRequest({ type: 'intercept/forward', tabId: 1, id: 'r1' }));
+  assert.ok(isRuntimeRequest({ type: 'intercept/forward', tabId: 1, id: 'r1', raw: 'GET / HTTP/1.1\r\n\r\n' }));
+  assert.ok(isRuntimeRequest({ type: 'intercept/drop', tabId: 1, id: 'r1' }));
+  for (const bad of [{ tabId: 1 }, { tabId: 1, id: '' }, { tabId: -1, id: 'r1' }, { tabId: 1, id: 'r1', raw: 5 }]) {
+    assert.equal(isRuntimeRequest({ type: 'intercept/forward', ...bad }), false, JSON.stringify(bad));
+  }
+  assert.equal(isRuntimeRequest({ type: 'intercept/drop', tabId: 1, id: 1 }), false);
+});
+
 test('IDs and summary projection are stable contracts', () => {
   assert.equal(exchangeId('r', 'main', '1', 2), 'r:main:1:2');
   assert.equal(webRequestExchangeId('r', '1'), 'wr:r:1');

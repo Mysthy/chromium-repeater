@@ -3,6 +3,8 @@ import type { LanguageSetting } from '../../shared/settings';
 import { COMMON_EN, COMMON_RU } from './common';
 import { HISTORY_EN } from './history.en';
 import { HISTORY_RU } from './history.ru';
+import { INTERCEPT_EN } from './intercept.en';
+import { INTERCEPT_RU } from './intercept.ru';
 import { INTRUDER_EN } from './intruder.en';
 import { INTRUDER_RU } from './intruder.ru';
 import { JWT_EN, JWT_RU } from './jwt';
@@ -20,6 +22,7 @@ export const MESSAGES = {
     ...HISTORY_EN,
     ...REPEATER_EN,
     ...INTRUDER_EN,
+    ...INTERCEPT_EN,
     ...JWT_EN,
   },
   ru: {
@@ -28,6 +31,7 @@ export const MESSAGES = {
     ...HISTORY_RU,
     ...REPEATER_RU,
     ...INTRUDER_RU,
+    ...INTERCEPT_RU,
     ...JWT_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;

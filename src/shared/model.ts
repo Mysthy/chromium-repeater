@@ -184,3 +184,23 @@ export interface IntruderResult {
 /** Fixed-width index key so `intruderResults` sorts by send order within an attack. */
 export const intruderResultId = (attackId: string, index: number) =>
   attackId + ':' + String(index).padStart(12, '0');
+
+// ---- Intercept (M11) -------------------------------------------------------
+// A request paused by the CDP Fetch domain, waiting for the user to forward (optionally edited) or drop it.
+// Intercept only runs on tabs captured in debugger (cdp) mode: webRequest capture cannot pause requests in MV3.
+export interface InterceptedRequest {
+  /** The CDP Fetch requestId; unique per paused request. */
+  id: string;
+  tabId: number;
+  resourceType?: string;
+  method: string;
+  url: string;
+  /** Editable raw HTTP/1.1 message rendered from the paused request. */
+  raw: string;
+  pausedAt: number;
+}
+/** Whether intercept is currently arming new requests on a recorded tab. */
+export interface InterceptTabState {
+  tabId: number;
+  enabled: boolean;
+}
