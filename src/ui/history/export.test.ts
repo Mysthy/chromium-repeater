@@ -145,8 +145,8 @@ describe('buildExportBlob with fake-indexeddb', () => {
         ok: true,
         api_key: '[REDACTED]',
       });
-      assert.equal(harParsed.log.entries[1].response.content.encoding, 'base64');
-      assert.ok(Boolean(harParsed.log.entries[1].response.content.text));
+      assert.equal(harParsed.log.entries[1].response.content.encoding, undefined);
+      assert.equal(harParsed.log.entries[1].response.content.text, undefined);
 
       // Unredacted (redact: false) with bodies included, plus small foldThresholdBytes to exercise Blob part folding
       for (const format of ['har', 'json'] as const) {

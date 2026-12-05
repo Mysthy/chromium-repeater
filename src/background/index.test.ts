@@ -99,6 +99,7 @@ beforeEach(async () => {
   installChrome();
 });
 afterEach(async () => {
+  await ctx?.init;
   await ctx?.writer.close();
   vi.restoreAllMocks();
 });

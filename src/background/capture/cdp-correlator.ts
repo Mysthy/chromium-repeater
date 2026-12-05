@@ -9,7 +9,7 @@ import { inScope } from '../../core/scope';
 import { exchangeId, type BodyState, type ExchangeFlag } from '../../shared/model';
 import { mimeAllowed, type Settings } from '../../shared/settings';
 import {
-  addFlag, bodyInfo, hostOf, snapshot,
+  addFlag, bodyInfo, hostOf, originOf, snapshot,
   type BodyPart, type BodyReadResult, type CapturedExchange, type CorrelatorAction,
 } from './types';
 
@@ -251,6 +251,13 @@ export class CdpCorrelator {
     chain.current = hop;
     rec.ex.requestHeaders = headersFromObject(request.headers);
     rec.ex.requestHeadersSource = 'cdp';
+    const initiatorOrigin = originOf(p.initiator?.url ?? p.initiator?.stack?.callFrames?.[0]?.url);
+    rec.ex.context = {
+      startedClock: Number.isFinite(p.wallTime) ? 'browser' : 'observer',
+      ...(typeof p.frameId === 'string' && p.frameId ? { frameId: p.frameId } : {}),
+      ...(typeof p.initiator?.type === 'string' ? { initiatorType: p.initiator.type } : {}),
+      ...(initiatorOrigin ? { initiatorOrigin } : {}),
+    };
     if (typeof p.type === 'string') rec.ex.resourceType = p.type;
     this.pairReq(chain, touched);
     this.decideRequestBody(rec, request, actions);
@@ -302,6 +309,7 @@ export class CdpCorrelator {
     if (!rec) return [];
     chain!.lastEventAt = this.opts.now();
     addFlag(rec.ex, 'from-cache');
+    if (!rec.ex.context?.cache) rec.ex.context = { ...rec.ex.context, cache: 'browser' };
     return [this.upsert(rec)];
   }
 
@@ -499,6 +507,9 @@ export class CdpCorrelator {
     if (Number.isFinite(declared) && declared > 0) rec.contentLength = declared;
     if (response.fromDiskCache || response.fromPrefetchCache) addFlag(ex, 'from-cache');
     if (response.fromServiceWorker) addFlag(ex, 'from-service-worker');
+    const cache = response.fromServiceWorker ? 'service-worker'
+      : response.fromDiskCache ? 'disk' : response.fromPrefetchCache ? 'prefetch' : undefined;
+    if (cache) ex.context = { ...ex.context, cache };
     this.reconcileStatus(rec);
   }
 

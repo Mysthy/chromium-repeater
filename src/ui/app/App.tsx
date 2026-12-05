@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
 import { BrandMark, HistoryIcon, RepeaterIcon, SettingsIcon } from '../components/Icons';
@@ -8,9 +8,11 @@ import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
-import { RepeaterPanel } from '../repeater/RepeaterPanel';
-import { SettingsView } from '../settings/SettingsView';
 import { onOpenRepeaterTab } from './events';
+
+// History is the start view; Repeater and Settings load on first open to keep the initial chunk small.
+const RepeaterPanel = lazy(() => import('../repeater/RepeaterPanel').then(module => ({ default: module.RepeaterPanel })));
+const SettingsView = lazy(() => import('../settings/SettingsView').then(module => ({ default: module.SettingsView })));
 
 type AppView = 'history' | 'repeater' | 'settings';
 
@@ -181,12 +183,16 @@ function AppShell({
                 </button>
               </div>
             )}
-            <RepeaterPanel focusTabId={focusTabId} />
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <RepeaterPanel focusTabId={focusTabId} />
+            </Suspense>
           </div>
         )}
         {view === 'settings' && (
           <div className="view-slot is-visible view-scroll">
-            <SettingsView settings={settings} settingsLoaded={settingsLoaded} onSaved={onSettingsChange} />
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <SettingsView settings={settings} settingsLoaded={settingsLoaded} onSaved={onSettingsChange} />
+            </Suspense>
           </div>
         )}
       </main>

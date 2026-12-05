@@ -4,6 +4,7 @@
  */
 import type { TabCaptureState } from '../shared/messages';
 import { gapExchangeId, type CaptureSource } from '../shared/model';
+import type { WebSocketMode } from '../shared/websocket';
 import type { CapturedExchange } from './capture/types';
 
 export const CAPTURE_STATE_KEY = 'captureState';
@@ -31,7 +32,7 @@ export type RecoveryAction =
   /** Always emitted for every tab that was recording: the span from lastEventAt to now is unobserved. */
   | { type: 'write-gap'; gap: GapParams }
   | { type: 'end-recording'; recordingId: string; tabId: number; source: CaptureSource; startedAt: number; endedAt: number; reason: string }
-  | { type: 'reattach'; tabId: number; alreadyAttached: boolean; popup: boolean }
+  | { type: 'reattach'; tabId: number; alreadyAttached: boolean; popup: boolean; webSocketMode?: WebSocketMode }
   | { type: 'restart-webrequest'; tabId: number }
   /** Tab stays visible as off (e.g. the user canceled the debugger); it is NOT re-attached. */
   | { type: 'keep-off'; tab: TabCaptureState }
@@ -85,7 +86,8 @@ export function planRecovery(
       continue;
     }
     if (tab.mode === 'cdp') {
-      actions.push({ type: 'reattach', tabId: tab.tabId, alreadyAttached: open.get(tab.tabId)!.attached, popup: !!tab.popup });
+      actions.push({ type: 'reattach', tabId: tab.tabId, alreadyAttached: open.get(tab.tabId)!.attached, popup: !!tab.popup,
+        ...(tab.webSocketMode ? { webSocketMode: tab.webSocketMode } : {}) });
     } else {
       actions.push({ type: 'restart-webrequest', tabId: tab.tabId });
     }
@@ -131,6 +133,8 @@ export function parseSavedState(value: unknown): SavedCaptureTab[] {
       ...(t.canceledByUser === true ? { canceledByUser: true } : {}),
       ...(typeof t.lastEventAt === 'number' ? { lastEventAt: t.lastEventAt } : {}),
       ...(t.popup === true ? { popup: true } : {}),
+      ...(t.mode === 'cdp' && (t.webSocketMode === 'metadata' || t.webSocketMode === 'payload')
+        ? { webSocketMode: t.webSocketMode } : {}),
     });
   }
   return out;

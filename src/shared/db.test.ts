@@ -41,11 +41,13 @@ test('migrates from version zero, creates every key/index, retains records on re
       bodies: { 'by-exchange': 'exchangeId', 'by-lastAccessed': 'lastAccessedAt' },
       recordings: { 'by-tab': 'tabId' }, repeaterTabs: { 'by-order': 'order' },
       repeaterRuns: { 'by-tab': 'tabId', 'by-status': 'status' }, meta: {},
+      wsConnections: { 'by-recording': 'recordingId', 'by-activity': 'lastActivityAt' },
+      wsFrames: { 'by-time': 'at', 'by-payload': 'payloadAt' },
     };
     assert.deepEqual(Array.from(db.objectStoreNames).sort(), Object.keys(indexes).sort());
     for (const name of Object.keys(indexes) as (keyof typeof indexes)[]) {
       const store = db.transaction(name).store;
-      assert.equal(store.keyPath, name === 'meta' ? 'key' : 'id');
+      assert.deepEqual(store.keyPath, name === 'meta' ? 'key' : name === 'wsFrames' ? ['connectionId', 'sequence'] : 'id');
       assert.deepEqual(Array.from(store.indexNames).sort(), Object.keys(indexes[name]).sort());
       for (const [key, path] of Object.entries(indexes[name])) {
         assert.equal(store.index(key as typeof store.indexNames[number]).keyPath, path);
@@ -137,7 +139,7 @@ test('reopening an up-to-date database does not run migrations again; upgrades p
 
   const seen: { oldVersion: number; stores: string[] }[] = [];
   const second: Migration = {
-    version: 2,
+    version: DB_VERSION + 1,
     apply(database, tx, oldVersion) {
       seen.push({ oldVersion, stores: Array.from(tx.objectStoreNames).sort() });
       // The upgrade transaction can reach existing data, e.g. to backfill a field, and may add indexes.
@@ -150,12 +152,12 @@ test('reopening an up-to-date database does not run migrations again; upgrades p
       database.createObjectStore('meta2' as never);
     },
   };
-  db = await open(2, [...counted, second]);
+  db = await open(DB_VERSION + 1, [...counted, second]);
   assert.equal(seen.length, 1);
   assert.equal(seen[0].oldVersion, 1);
-  assert.deepEqual(seen[0].stores, ['bodies', 'exchanges', 'meta', 'recordings', 'repeaterRuns', 'repeaterTabs']);
-  assert.deepEqual(calls, [0]);
-  assert.equal(db.version, 2);
+  assert.deepEqual(seen[0].stores, ['bodies', 'exchanges', 'meta', 'recordings', 'repeaterRuns', 'repeaterTabs', 'wsConnections', 'wsFrames']);
+  assert.deepEqual(calls, [0, 1]);
+  assert.equal(db.version, DB_VERSION + 1);
   assert.equal((await db.get('exchanges', 'old'))?.host, 'H.TEST');
   assert.ok(Array.from(db.objectStoreNames).includes('meta2' as never));
   db.close();

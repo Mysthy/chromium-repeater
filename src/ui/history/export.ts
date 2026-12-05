@@ -1,6 +1,7 @@
 import { exportHar, type ExportEntry } from '../../core/export/har';
 import { exportJson } from '../../core/export/json';
 import { openDb, type Database } from '../../shared/db';
+import { downloadBlob } from '../lib/download';
 
 export type ExportFormat = 'har' | 'json';
 
@@ -117,16 +118,6 @@ export async function exportFilteredHistory(options: {
   db?: Database;
 }): Promise<number> {
   const blob = await buildExportBlob(options);
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = buildExportFilename(options.format);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
-  }
+  downloadBlob(blob, buildExportFilename(options.format));
   return blob.size;
 }

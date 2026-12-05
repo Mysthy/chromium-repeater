@@ -74,7 +74,7 @@ export function startBackground(): BackgroundContext {
 
   const handlers: RequestHandlers = {
     async 'capture/start'(request) {
-      return manager.start(request.tabId, request.mode ?? 'cdp');
+      return manager.start(request.tabId, request.mode ?? 'cdp', { webSocketMode: request.webSocketMode });
     },
     async 'capture/stop'(request) {
       await manager.stop(request.tabId);
@@ -154,6 +154,7 @@ export function startBackground(): BackgroundContext {
   init = (async () => {
     try {
       manager.settingsChanged(await settings.load());
+      await writer.interruptOpenSockets(bootTime);
       await manager.recover();
       await writer.sweepRetention(true);
     } catch (error) {

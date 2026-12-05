@@ -35,12 +35,21 @@ export function snapshot(ex: CapturedExchange): CapturedExchange {
     flags: [...ex.flags],
     requestBody: { ...ex.requestBody },
     responseBody: { ...ex.responseBody },
+    ...(ex.context ? { context: { ...ex.context } } : {}),
     ...(ex.gap ? { gap: { ...ex.gap } } : {}),
   };
 }
 
 export function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return ''; }
+}
+
+export function originOf(url: unknown): string | undefined {
+  if (typeof url !== 'string') return;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.origin;
+  } catch { /* Chrome omitted a usable origin. */ }
 }
 
 export function addFlag(ex: CapturedExchange, flag: CapturedExchange['flags'][number]): void {

@@ -1,4 +1,5 @@
 import type { CaptureSource, ExchangeSummary, RepeaterRunStatus, RepeaterTarget } from './model';
+import type { WebSocketMode } from './websocket';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -8,11 +9,13 @@ export interface TabCaptureState {
   since?: number;
   lastError?: string;
   canceledByUser?: boolean;
+  webSocketMode?: WebSocketMode;
 }
 export type PortMessage =
   | { type: 'exchange'; id: string; summary: ExchangeSummary }
   | { type: 'exchanges-removed'; ids: string[] }
   | { type: 'cleared' }
+  | { type: 'websocket-changed' }
   | { type: 'capture-state'; tabs: TabCaptureState[] }
   | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus };
 
@@ -20,7 +23,7 @@ type Failure = { ok: false; error: string };
 type Route<Request, Result = object> = { request: Request; response: ({ ok: true } & Result) | Failure };
 type Empty = Record<never, never>;
 export interface RequestMap {
-  'capture/start': Route<{ tabId: number; mode?: CaptureSource }>;
+  'capture/start': Route<{ tabId: number; mode?: CaptureSource; webSocketMode?: WebSocketMode }>;
   'capture/stop': Route<{ tabId: number }>;
   'capture/state': Route<Empty, { tabs: TabCaptureState[] }>;
   'history/clear': Route<Empty>;
@@ -61,7 +64,9 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
   if (!record(x)) return false;
   switch (x.type) {
     case 'capture/start':
-      return validTab(x.tabId) && (x.mode === undefined || x.mode === 'cdp' || x.mode === 'webRequest');
+      return validTab(x.tabId) && (x.mode === undefined || x.mode === 'cdp' || x.mode === 'webRequest')
+        && (x.webSocketMode === undefined || (x.mode !== 'webRequest'
+          && (x.webSocketMode === 'metadata' || x.webSocketMode === 'payload')));
     case 'capture/stop': return validTab(x.tabId);
     case 'capture/state':
     case 'history/clear':

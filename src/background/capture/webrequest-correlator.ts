@@ -6,7 +6,7 @@ import type { Header } from '../../core/http/types';
 import { inScope } from '../../core/scope';
 import { webRequestExchangeId } from '../../shared/model';
 import type { Settings } from '../../shared/settings';
-import { addFlag, bodyInfo, hostOf, snapshot, type CapturedExchange, type CorrelatorAction } from './types';
+import { addFlag, bodyInfo, hostOf, originOf, snapshot, type CapturedExchange, type CorrelatorAction } from './types';
 
 export type WebRequestEventName =
   | 'before-request' | 'send-headers' | 'headers-received' | 'before-redirect' | 'completed' | 'error';
@@ -21,6 +21,8 @@ export interface WebRequestDetails {
   timeStamp: number;
   ip?: string;
   fromCache?: boolean;
+  frameId?: number;
+  initiator?: string;
   statusCode?: number;
   statusLine?: string;
   requestHeaders?: Header[];
@@ -260,6 +262,7 @@ export class WebRequestCorrelator {
     // An orphan of a chain that was dropped earlier must not reuse the plain ids of the rows already emitted.
     const id = orphan && chain.hopBase > 0 ? `${base}:orphan:${++chain.orphans}` : index === 0 ? base : `${base}:${index}`;
     const hasBody = d.requestBody !== undefined || !NO_BODY_METHODS.has(d.method.toUpperCase());
+    const initiatorOrigin = originOf(d.initiator);
     const ex: CapturedExchange = {
       id,
       kind: 'exchange', recordingId: chain.recordingId, source: 'webRequest', tabId: d.tabId,
@@ -269,6 +272,11 @@ export class WebRequestCorrelator {
       responseBody: bodyInfo('none'), flags: [], inScope: inScope(d.url, this.settings.scope),
       lastAccessedAt: startedAt,
       ...(d.type ? { resourceType: d.type } : {}),
+      context: {
+        startedClock: Number.isFinite(d.timeStamp) ? 'browser' : 'observer',
+        ...(Number.isSafeInteger(d.frameId) && d.frameId! >= 0 ? { frameId: d.frameId } : {}),
+        ...(initiatorOrigin ? { initiatorOrigin } : {}),
+      },
     };
     if (!sawStart) ex.requestBody = bodyInfo('unavailable-webrequest');
     const hop: Hop = { ex, finished: false };
@@ -286,7 +294,10 @@ export class WebRequestCorrelator {
       ex.responseHeadersSource = 'webRequest';
     }
     if (d.ip) ex.remoteAddress = d.ip;
-    if (d.fromCache) addFlag(ex, 'from-cache');
+    if (d.fromCache) {
+      addFlag(ex, 'from-cache');
+      ex.context = { ...ex.context, cache: 'browser' };
+    }
   }
 
   private upsert(hop: Hop): CorrelatorAction {
