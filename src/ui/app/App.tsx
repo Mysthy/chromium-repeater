@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
-import { BrandMark, HistoryIcon, RepeaterIcon, SettingsIcon } from '../components/Icons';
+import { BrandMark, HistoryIcon, IntruderIcon, RepeaterIcon, SettingsIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
+import { IntruderPanel } from '../intruder/IntruderPanel';
 import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
@@ -12,7 +13,7 @@ import { RepeaterPanel } from '../repeater/RepeaterPanel';
 import { SettingsView } from '../settings/SettingsView';
 import { onOpenRepeaterTab } from './events';
 
-type AppView = 'history' | 'repeater' | 'settings';
+type AppView = 'history' | 'repeater' | 'intruder' | 'settings';
 
 interface StorageStatus {
   supported: boolean;
@@ -113,6 +114,7 @@ function AppShell({
               [
                 ['history', t('app.nav.history'), HistoryIcon],
                 ['repeater', t('app.nav.repeater'), RepeaterIcon],
+                ['intruder', t('app.nav.intruder'), IntruderIcon],
                 ['settings', t('app.nav.settings'), SettingsIcon],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -182,6 +184,11 @@ function AppShell({
               </div>
             )}
             <RepeaterPanel focusTabId={focusTabId} />
+          </div>
+        )}
+        {view === 'intruder' && (
+          <div className="view-slot is-visible">
+            <IntruderPanel />
           </div>
         )}
         {view === 'settings' && (

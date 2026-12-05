@@ -32,9 +32,9 @@ class SweepTimeout extends Error {
   }
 }
 
-type SendRequest = RequestMap['repeater/send']['request'];
-type OkPlan = Extract<SendPlan, { ok: true }>;
-type Outcome =
+export type SendRequest = RequestMap['repeater/send']['request'];
+export type OkPlan = Extract<SendPlan, { ok: true }>;
+export type Outcome =
   | { status: 'completed'; response: NonNullable<RepeaterRun['response']>; reported?: Header[]; cleanupFailed?: string }
   | { status: 'failed'; error: string; reported?: Header[]; cleanupFailed?: string }
   | { status: 'blocked'; reason: string };
@@ -192,7 +192,19 @@ export class RepeaterService {
     }
   }
 
-  private async execute(id: string, tabId: string, plan: OkPlan): Promise<void> {
+  /**
+   * Public entry for other transports (Intruder): parse and resolve a raw request into a send plan, without
+   * persisting anything. A blocked plan carries its reason; the caller decides how to record it.
+   */
+  planSendRequest(request: SendRequest): Promise<SendPlan> {
+    return this.plan(request);
+  }
+
+  /**
+   * Runs one send plan through the (method, url) mutex and the DNR gate and returns the outcome - the same path a
+   * Repeater send uses, minus the RepeaterRun persistence. Never rejects. The keepalive is the caller's concern.
+   */
+  async runPlan(plan: OkPlan): Promise<{ outcome: Outcome; startedAt: number; endedAt: number }> {
     const startedAt = Date.now();
     let outcome: Outcome;
     try {
@@ -200,7 +212,11 @@ export class RepeaterService {
     } catch (error) {
       outcome = { status: 'failed', error: describeError(error) };
     }
-    const endedAt = Date.now();
+    return { outcome, startedAt, endedAt: Date.now() };
+  }
+
+  private async execute(id: string, tabId: string, plan: OkPlan): Promise<void> {
+    const { outcome, startedAt, endedAt } = await this.runPlan(plan);
     const { broadcast } = this.deps;
     const cleanupNote = outcome.status !== 'blocked' && outcome.cleanupFailed
       ? CLEANUP_FAILED + ': ' + outcome.cleanupFailed : '';

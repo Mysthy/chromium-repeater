@@ -1,0 +1,83 @@
+/* Intruder (M10). Two columns - attack config on the left, results on the right - built on tokens.css. */
+
+.intruder-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 440px) 1fr;
+  gap: 1px;
+  height: 100%;
+  min-height: 0;
+  background: var(--border);
+}
+.intruder-config,
+.intruder-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-1);
+  min-height: 0;
+}
+.intruder-runs { overflow: hidden; }
+
+.intruder-field-wide,
+.intruder-field-grow { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
+.intruder-field-grow { flex: 1; }
+
+.intruder-target { display: flex; gap: 8px; align-items: flex-end; }
+.intruder-target > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
+.input-xs { max-width: 90px; }
+
+.intruder-positions-head,
+.intruder-rules-head,
+.intruder-set-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.intruder-mark-actions { display: flex; gap: 6px; }
+
+.intruder-request { width: 100%; resize: vertical; line-height: 1.45; }
+.intruder-hint,
+.intruder-estimate { font-size: 12px; color: var(--text-muted); }
+
+.card,
+.intruder-set { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg-2); display: flex; flex-direction: column; gap: 8px; }
+.intruder-payloads { width: 100%; resize: vertical; }
+.intruder-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.intruder-fields label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); max-width: 100px; }
+.intruder-fields label.intruder-field-grow { max-width: none; }
+
+.intruder-rules { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.intruder-rule { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.intruder-rule-kind { font-size: 11px; color: var(--text-muted); min-width: 92px; }
+.intruder-rule-actions { display: flex; gap: 4px; margin-left: auto; }
+
+.intruder-grep { display: flex; flex-direction: column; gap: 10px; }
+.intruder-grep-group { display: flex; flex-direction: column; gap: 6px; }
+.intruder-grep-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.intruder-grep-row .input { flex: 1; min-width: 80px; }
+.intruder-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
+.intruder-start-row { display: flex; align-items: center; gap: 12px; }
+.intruder-error { color: var(--danger-text); font-size: 12px; margin: 0; }
+
+.intruder-attacks { display: flex; gap: 8px; align-items: center; }
+.intruder-attacks .input { flex: 1; }
+.intruder-controls { display: flex; gap: 6px; }
+.intruder-progress { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
+.intruder-progress progress { flex: 1; height: 8px; }
+
+.intruder-results { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 10px; }
+.intruder-results-scroll { overflow: auto; flex: 1; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.empty-note { color: var(--text-muted); font-size: 13px; padding: 12px; }
+
+.intruder-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.intruder-table th, .intruder-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.intruder-table thead th { position: sticky; top: 0; background: var(--bg-2); z-index: 1; }
+.intruder-table tbody tr { cursor: pointer; }
+.intruder-table tbody tr:hover { background: var(--row-hover); }
+.intruder-table tbody tr.is-selected { background: var(--row-selected); }
+.intruder-cell-payload { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.intruder-col-grep { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+
+.intruder-preview { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-2); display: flex; flex-direction: column; min-height: 120px; max-height: 40%; }
+.intruder-preview-head { padding: 6px 10px; border-bottom: 1px solid var(--border); color: var(--text-dim); }
+.intruder-preview-body { margin: 0; padding: 10px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+
+.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; }

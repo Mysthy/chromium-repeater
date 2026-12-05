@@ -1,0 +1,154 @@
+import 'fake-indexeddb/auto';
+import { deleteDB } from 'idb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DB_NAME, getIntruderAttack, listIntruderResults, openDb } from '../../shared/db';
+import type { PortMessage, StartIntruderRequest } from '../../shared/messages';
+import type { IntruderAttack } from '../../shared/model';
+import type { SendPlan } from '../repeater/plan';
+import type { Outcome } from '../repeater/service';
+import { IntruderService } from './service';
+
+const broadcast = vi.fn<(m: PortMessage) => void>();
+const planSendRequest = vi.fn<(r: unknown) => Promise<SendPlan>>();
+const runPlan = vi.fn<() => Promise<{ outcome: Outcome; startedAt: number; endedAt: number }>>();
+const repeater = { planSendRequest, runPlan } as unknown as import('../repeater/service').RepeaterService;
+
+let service: IntruderService;
+
+const okPlan: SendPlan = { ok: true, method: 'GET', url: 'https://host.test/', lint: [], fetchHeaders: [], dnrSet: [], dnrRemove: [] };
+const completed = (body = 'hello'): { outcome: Outcome; startedAt: number; endedAt: number } => ({
+  outcome: {
+    status: 'completed',
+    response: {
+      status: 200, statusText: 'OK', headers: [{ name: 'X', value: '1' }], headersSource: 'fetch',
+      setCookie: [], fetchType: 'basic', body: new TextEncoder().encode(body), bodyState: 'captured',
+    },
+  },
+  startedAt: 0, endedAt: 5,
+});
+
+const S = '§'; // section sign
+const start = (over: Partial<StartIntruderRequest> = {}): StartIntruderRequest => ({
+  title: 'T', target: { scheme: 'https', host: 'host.test' }, markedRaw: `GET /?q=${S}x${S} HTTP/1.1\r\nHost: host.test\r\n\r\n`,
+  type: 'sniper', sets: [{ spec: { kind: 'list', items: ['a', 'b', 'c'] }, rules: [] }],
+  grepMatch: [], grepExtract: [], throttleMs: 0, ...over,
+});
+const results = (attackId: string) => listIntruderResults(attackId);
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await deleteDB(DB_NAME);
+  planSendRequest.mockResolvedValue(okPlan);
+  runPlan.mockResolvedValue(completed());
+  service = new IntruderService({ repeater, getSettings: () => ({ searchMaxBytesPerBody: 1024 }), broadcast });
+});
+afterEach(() => vi.useRealTimers());
+
+describe('IntruderService', () => {
+  it('sends each payload once, in order, and completes', async () => {
+    const id = await service.start(start());
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    const rows = await results(id);
+    expect(rows.map(r => r.index)).toEqual([0, 1, 2]);
+    expect(rows.map(r => r.payloads[0])).toEqual(['a', 'b', 'c']);
+    expect(rows.every(r => r.status === 'completed' && r.httpStatus === 200 && r.length === 5)).toBe(true);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('completed');
+    expect(attack.done).toBe(3);
+    expect(attack.sent).toBe(3);
+  });
+
+  it('records a blocked plan and keeps going', async () => {
+    planSendRequest.mockResolvedValueOnce({ ok: false, method: '', url: '', lint: [], blockReason: 'nope' });
+    const id = await service.start(start());
+    await service.idle();
+    const rows = await results(id);
+    expect(rows[0].status).toBe('blocked');
+    expect(rows[0].error).toBe('nope');
+    expect(rows.filter(r => r.status === 'completed')).toHaveLength(2);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('completed');
+    expect(attack.errors).toBe(1);
+    expect(attack.sent).toBe(2);
+  });
+
+  it('runs grep rules over the response body', async () => {
+    runPlan.mockResolvedValue(completed('token=ABC;'));
+    const id = await service.start(start({
+      grepMatch: [{ id: 'has', pattern: 'token' }],
+      grepExtract: [{ id: 'tok', mode: 'between', start: 'token=', end: ';' }],
+      sets: [{ spec: { kind: 'list', items: ['a'] }, rules: [] }],
+    }));
+    await service.idle();
+    const rows = await results(id);
+    expect(rows[0].grepMatch).toEqual({ has: true });
+    expect(rows[0].grepExtract).toEqual({ tok: 'ABC' });
+  });
+
+  it('skips a request dropped by a skip-if rule without sending it', async () => {
+    const id = await service.start(start({
+      sets: [{ spec: { kind: 'list', items: ['keep', 'drop', 'also'] }, rules: [{ kind: 'skip-if', pattern: 'drop' }] }],
+    }));
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(2);
+    const rows = await results(id);
+    expect(rows.map(r => r.status)).toEqual(['completed', 'skipped', 'completed']);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.skipped).toBe(1);
+  });
+
+  it('stops mid-run and sends no more', async () => {
+    let release: () => void = () => {};
+    runPlan.mockImplementationOnce(() => new Promise(res => { release = () => res(completed()); }));
+    const id = await service.start(start());
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalledTimes(1));
+    service.stop(id);
+    release();
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(1);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('stopped');
+    expect(attack.done).toBe(1);
+  });
+
+  it('pauses and resumes', async () => {
+    let release: () => void = () => {};
+    runPlan.mockImplementationOnce(() => new Promise(res => { release = () => res(completed()); }));
+    const id = await service.start(start());
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalledTimes(1));
+    service.pause(id);
+    release();
+    await vi.waitFor(async () => expect((await getIntruderAttack(id) as IntruderAttack).status).toBe('paused'));
+    expect(runPlan).toHaveBeenCalledTimes(1);
+    service.resume(id);
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    expect((await getIntruderAttack(id) as IntruderAttack).status).toBe('completed');
+  });
+
+  it('refuses a configuration with no positions', async () => {
+    await expect(service.start(start({ markedRaw: 'GET / HTTP/1.1\r\nHost: host.test\r\n\r\n' })))
+      .rejects.toThrow(/payload position/);
+  });
+
+  it('refuses an attack over the request limit', async () => {
+    await expect(service.start(start({ sets: [{ spec: { kind: 'numbers', spec: { from: 1, to: 60000 } }, rules: [] }] })))
+      .rejects.toThrow(/limit/);
+  });
+
+  it('recovery marks a left-over running attack as stopped', async () => {
+    const db = await openDb();
+    const attack: IntruderAttack = {
+      id: 'left', createdAt: 1, title: 'T', type: 'sniper', target: { scheme: 'https', host: 'host.test' },
+      markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, total: 1, capped: false,
+      status: 'running', done: 0, sent: 0, skipped: 0, errors: 0,
+    };
+    await db.add('intruderAttacks', attack);
+    db.close();
+    await service.recover(1000);
+    const after = await getIntruderAttack('left') as IntruderAttack;
+    expect(after.status).toBe('stopped');
+    expect(after.error).toMatch(/restarted/);
+  });
+});

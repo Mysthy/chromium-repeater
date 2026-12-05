@@ -62,6 +62,35 @@ test('repeater/send host must be a bare hostname or bracketed IPv6 literal', () 
   for (const host of [undefined, null, 5, {}, [], ['a.test'], true]) assert.equal(isValidTargetHost(host), false, String(host));
   assert.equal(isRuntimeRequest(withTarget({ host: undefined })), false);
 });
+const startAttack = {
+  type: 'intruder/start',
+  attack: {
+    title: 'T', target: { scheme: 'https', host: 'host.test' }, markedRaw: 'GET / HTTP/1.1\r\n\r\n',
+    type: 'sniper', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0,
+  },
+};
+test('intruder/start validates the attack shape', () => {
+  assert.ok(isRuntimeRequest(startAttack));
+  for (const t of ['sniper', 'battering-ram', 'pitchfork', 'cluster-bomb']) {
+    assert.ok(isRuntimeRequest({ ...startAttack, attack: { ...startAttack.attack, type: t } }), t);
+  }
+  const bad = (changes: Record<string, unknown>) => ({ ...startAttack, attack: { ...startAttack.attack, ...changes } });
+  for (const value of [{ ...startAttack, attack: null }, { ...startAttack, attack: [] }, bad({ title: 1 }),
+    bad({ markedRaw: 1 }), bad({ type: 'other' }), bad({ type: 'SNIPER' }), bad({ sets: 'x' }), bad({ grepMatch: null }),
+    bad({ grepExtract: {} }), bad({ throttleMs: -1 }), bad({ throttleMs: NaN }), bad({ throttleMs: '0' }),
+    bad({ target: { scheme: 'ftp', host: 'host.test' } }), bad({ target: { scheme: 'https', host: 'bad host' } })]) {
+    assert.equal(isRuntimeRequest(value), false, JSON.stringify(value));
+  }
+});
+test('intruder control messages need a non-empty attack id', () => {
+  for (const type of ['intruder/pause', 'intruder/resume', 'intruder/stop', 'intruder/delete']) {
+    assert.ok(isRuntimeRequest({ type, attackId: 'a' }), type);
+    for (const attackId of ['', 1, null, undefined, {}, []]) {
+      assert.equal(isRuntimeRequest({ type, attackId }), false, type + String(attackId));
+    }
+  }
+});
+
 test('IDs and summary projection are stable contracts', () => {
   assert.equal(exchangeId('r', 'main', '1', 2), 'r:main:1:2');
   assert.equal(webRequestExchangeId('r', '1'), 'wr:r:1');

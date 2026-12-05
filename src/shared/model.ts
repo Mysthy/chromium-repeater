@@ -1,5 +1,8 @@
 import type { Header } from '../core/http/types';
 import type { LintIssue } from '../core/lint';
+import type { PayloadSetConfig } from '../core/intruder/config';
+import type { AttackType } from '../core/intruder/attack';
+import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
 
 export type CaptureSource = 'cdp' | 'webRequest';
 export type BodyState = 'none' | 'pending' | 'captured' | 'skipped-out-of-scope' | 'skipped-mime'
@@ -129,3 +132,55 @@ export interface RepeaterRun {
   endedAt?: number;
   error?: string;
 }
+
+export type IntruderAttackStatus = 'running' | 'paused' | 'completed' | 'stopped' | 'failed';
+/** An Intruder attack: one marked request expanded into many, sent through the Repeater transport one at a time. */
+export interface IntruderAttack {
+  id: string;
+  createdAt: number;
+  title: string;
+  type: AttackType;
+  target: RepeaterTarget;
+  /** The base request with section-sign (§) position markers; the SW re-parses it, never trusting a client count. */
+  markedRaw: string;
+  /** Serializable payload sets (spec + processing rules); the SW rebuilds the lazy sets from these. */
+  sets: PayloadSetConfig[];
+  grepMatch: GrepMatchRule[];
+  grepExtract: GrepExtractRule[];
+  /** Milliseconds to wait between sends (throttle). */
+  throttleMs: number;
+  /** Total requests the attack produces (attackSize); `capped` marks that the true size was larger. */
+  total: number;
+  capped: boolean;
+  status: IntruderAttackStatus;
+  /** Requests finalized so far (sent + skipped + blocked/failed). */
+  done: number;
+  sent: number;
+  skipped: number;
+  errors: number;
+  startedAt?: number;
+  endedAt?: number;
+  error?: string;
+}
+export type IntruderResultStatus = 'completed' | 'failed' | 'blocked' | 'skipped';
+/** One row of an attack: what was sent at `index` and what came back (metadata + a capped response preview). */
+export interface IntruderResult {
+  id: string;
+  attackId: string;
+  index: number;
+  payloads: string[];
+  status: IntruderResultStatus;
+  httpStatus?: number;
+  statusText?: string;
+  /** Response body length in bytes (before preview truncation). */
+  length?: number;
+  timeMs?: number;
+  grepMatch?: Record<string, boolean>;
+  grepExtract?: Record<string, string | null>;
+  error?: string;
+  preview?: { headers: Header[]; bodyText: string; bodyTruncated: boolean };
+}
+
+/** Fixed-width index key so `intruderResults` sorts by send order within an attack. */
+export const intruderResultId = (attackId: string, index: number) =>
+  attackId + ':' + String(index).padStart(12, '0');

@@ -2,10 +2,11 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { deleteDB, openDB } from 'idb';
-import { DB_NAME, DB_VERSION, MIGRATIONS, closeSharedDb, deleteRepeaterTab, getBody, getExchange, listExchangesPage,
-  listRecordings, listRepeaterTabs, listRunsForTab, openDb, putRepeaterTab, readResponsePair, upgradeDatabase, type Migration, type RepeaterDB } from './db';
+import { DB_NAME, DB_VERSION, MIGRATIONS, closeSharedDb, deleteIntruderAttack, deleteRepeaterTab, getBody, getExchange,
+  getIntruderAttack, listExchangesPage, listIntruderAttacks, listIntruderResults, listRecordings, listRepeaterTabs,
+  listRunsForTab, openDb, putRepeaterTab, readResponsePair, upgradeDatabase, type Migration, type RepeaterDB } from './db';
 import { exchange } from '../test/exchange';
-import type { RepeaterTab } from './model';
+import { intruderResultId, type IntruderAttack, type IntruderResult, type RepeaterTab } from './model';
 
 test('loads comparison records across recordings and rejects bodies belonging to a different exchange', async () => {
   await deleteDB(DB_NAME);
@@ -40,7 +41,9 @@ test('migrates from version zero, creates every key/index, retains records on re
       exchanges: { 'by-startedAt': 'startedAt', 'by-host': 'host', 'by-recording': 'recordingId', 'by-tab': 'tabId', 'by-lastAccessed': 'lastAccessedAt' },
       bodies: { 'by-exchange': 'exchangeId', 'by-lastAccessed': 'lastAccessedAt' },
       recordings: { 'by-tab': 'tabId' }, repeaterTabs: { 'by-order': 'order' },
-      repeaterRuns: { 'by-tab': 'tabId', 'by-status': 'status' }, meta: {},
+      repeaterRuns: { 'by-tab': 'tabId', 'by-status': 'status' },
+      intruderAttacks: { 'by-createdAt': 'createdAt', 'by-status': 'status' },
+      intruderResults: { 'by-attack': 'attackId' }, meta: {},
     };
     assert.deepEqual(Array.from(db.objectStoreNames).sort(), Object.keys(indexes).sort());
     for (const name of Object.keys(indexes) as (keyof typeof indexes)[]) {
@@ -122,7 +125,8 @@ test('every declared index answers real queries', async () => {
 test('reopening an up-to-date database does not run migrations again; upgrades pass oldVersion and the transaction', async () => {
   await deleteDB(DB_NAME);
   const calls: number[] = [];
-  const counted: Migration[] = MIGRATIONS.map(m => ({ version: m.version, apply(db, tx, oldVersion) { calls.push(oldVersion); m.apply(db, tx, oldVersion); } }));
+  // This test drives the generic upgrade path with a SYNTHETIC v2 (`second`) below, so it uses only the real v1 migration as its base.
+  const counted: Migration[] = MIGRATIONS.filter(m => m.version === 1).map(m => ({ version: m.version, apply(db, tx, oldVersion) { calls.push(oldVersion); m.apply(db, tx, oldVersion); } }));
   const open = (version: number, migrations: Migration[]) => openDB<RepeaterDB>(DB_NAME, version, {
     upgrade(db, oldVersion, newVersion, tx) { upgradeDatabase(db, tx, oldVersion, newVersion, migrations); },
   });
@@ -186,4 +190,62 @@ test('a connection steps aside (blocking) so an upgrade is never stuck, and the 
   assert.deepEqual(await listRepeaterTabs(), []);
   await closeSharedDb();
   await deleteDB(DB_NAME);
+});
+
+const attackRow = (over: Partial<IntruderAttack> = {}): IntruderAttack => ({
+  id: 'atk', createdAt: 1, title: 'T', type: 'sniper', target: { scheme: 'https', host: 'host.test' },
+  markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, total: 2, capped: false,
+  status: 'running', done: 0, sent: 0, skipped: 0, errors: 0, ...over,
+});
+const resultRow = (attackId: string, index: number): IntruderResult =>
+  ({ id: intruderResultId(attackId, index), attackId, index, payloads: [String(index)], status: 'completed' });
+
+test('upgrading a v1 database to v2 keeps existing data and adds the intruder stores', async () => {
+  await deleteDB(DB_NAME);
+  // Open at v1 using only the first migration, write some HTTP + Repeater data, then close.
+  const v1 = await openDB<RepeaterDB>(DB_NAME, 1, {
+    upgrade(db, oldVersion, newVersion, tx) { upgradeDatabase(db, tx, oldVersion, newVersion, [MIGRATIONS[0]]); },
+  });
+  assert.equal(v1.version, 1);
+  assert.ok(!v1.objectStoreNames.contains('intruderAttacks'));
+  await v1.put('exchanges', exchange({ id: 'keep', startedAt: 5 }));
+  await v1.put('repeaterTabs', { id: 'tab', title: 't', order: 0, raw: '', target: { scheme: 'https', host: 'h' }, createdAt: 1, updatedAt: 1 });
+  v1.close();
+
+  const db = await openDb();
+  try {
+    assert.equal(db.version, DB_VERSION);
+    assert.equal((await getExchange('keep'))?.id, 'keep');
+    assert.equal((await listRepeaterTabs()).length, 1);
+    assert.ok(db.objectStoreNames.contains('intruderAttacks'));
+    assert.ok(db.objectStoreNames.contains('intruderResults'));
+  } finally {
+    db.close();
+    await closeSharedDb();
+    await deleteDB(DB_NAME);
+  }
+});
+
+test('intruder helpers read in send order and delete removes an attack with its results', async () => {
+  await deleteDB(DB_NAME);
+  const db = await openDb();
+  try {
+    await db.put('intruderAttacks', attackRow({ id: 'a1', createdAt: 10 }));
+    await db.put('intruderAttacks', attackRow({ id: 'a2', createdAt: 20 }));
+    for (const i of [2, 0, 1]) await db.put('intruderResults', resultRow('a1', i));
+    await db.put('intruderResults', resultRow('a2', 0));
+
+    assert.deepEqual((await listIntruderAttacks()).map(a => a.id), ['a1', 'a2']);
+    assert.deepEqual((await listIntruderResults('a1')).map(r => r.index), [0, 1, 2]);
+    assert.equal((await getIntruderAttack('a2'))?.id, 'a2');
+
+    await deleteIntruderAttack('a1');
+    assert.equal(await getIntruderAttack('a1'), undefined);
+    assert.deepEqual(await listIntruderResults('a1'), []);
+    assert.deepEqual((await listIntruderResults('a2')).map(r => r.index), [0]);
+  } finally {
+    db.close();
+    await closeSharedDb();
+    await deleteDB(DB_NAME);
+  }
 });

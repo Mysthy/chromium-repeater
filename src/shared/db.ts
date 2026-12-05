@@ -1,9 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
-import { toSummary, type BodyRecord, type Exchange, type ExchangeSummary, type Recording,
-  type RepeaterRun, type RepeaterTab } from './model';
+import { toSummary, type BodyRecord, type Exchange, type ExchangeSummary, type IntruderAttack,
+  type IntruderResult, type Recording, type RepeaterRun, type RepeaterTab } from './model';
 
 export const DB_NAME = 'chromium-repeater';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export interface RepeaterDB extends DBSchema {
   exchanges: { key: string; value: Exchange; indexes: {
     'by-startedAt': number; 'by-host': string; 'by-recording': string; 'by-tab': number; 'by-lastAccessed': number;
@@ -12,6 +12,8 @@ export interface RepeaterDB extends DBSchema {
   recordings: { key: string; value: Recording; indexes: { 'by-tab': number } };
   repeaterTabs: { key: string; value: RepeaterTab; indexes: { 'by-order': number } };
   repeaterRuns: { key: string; value: RepeaterRun; indexes: { 'by-tab': string; 'by-status': string } };
+  intruderAttacks: { key: string; value: IntruderAttack; indexes: { 'by-createdAt': number; 'by-status': string } };
+  intruderResults: { key: string; value: IntruderResult; indexes: { 'by-attack': string } };
   meta: { key: string; value: { key: string; value: unknown } };
 }
 
@@ -41,6 +43,16 @@ export const MIGRATIONS: readonly Migration[] = [{
     runs.createIndex('by-tab', 'tabId');
     runs.createIndex('by-status', 'status');
     db.createObjectStore('meta', { keyPath: 'key' });
+  },
+}, {
+  version: 2,
+  apply(db) {
+    // Intruder (M10). Added alongside the existing stores; a v1 database upgrades in place, keeping HTTP + Repeater data.
+    const attacks = db.createObjectStore('intruderAttacks', { keyPath: 'id' });
+    attacks.createIndex('by-createdAt', 'createdAt');
+    attacks.createIndex('by-status', 'status');
+    // Result ids embed a zero-padded index (intruderResultId) so a by-attack cursor yields rows in send order.
+    db.createObjectStore('intruderResults', { keyPath: 'id' }).createIndex('by-attack', 'attackId');
   },
 }];
 
@@ -125,6 +137,29 @@ export function readResponsePair(leftId: string, rightId: string) {
     const pair = await Promise.all([read(leftId), read(rightId)] as const);
     await tx.done;
     return pair;
+  });
+}
+
+export const listIntruderAttacks = () => withDb(db => db.getAllFromIndex('intruderAttacks', 'by-createdAt'));
+export const getIntruderAttack = (id: string) => withDb(db => db.get('intruderAttacks', id));
+/** Results of one attack, in send order (the id's zero-padded index sorts the by-attack index). */
+export const listIntruderResults = (attackId: string) =>
+  withDb(db => db.getAllFromIndex('intruderResults', 'by-attack', attackId));
+
+/** Removes an attack and every one of its results in a single transaction. */
+export function deleteIntruderAttack(attackId: string): Promise<void> {
+  return withDb(async db => {
+    const tx = db.transaction(['intruderAttacks', 'intruderResults'], 'readwrite');
+    const results = tx.objectStore('intruderResults');
+    const work = (async () => {
+      await tx.objectStore('intruderAttacks').delete(attackId);
+      let cursor = await results.index('by-attack').openCursor(attackId);
+      while (cursor) {
+        await cursor.delete();
+        cursor = await cursor.continue();
+      }
+    })();
+    await Promise.all([work, tx.done]);
   });
 }
 

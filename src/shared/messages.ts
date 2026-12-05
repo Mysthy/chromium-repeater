@@ -1,4 +1,8 @@
-import type { CaptureSource, ExchangeSummary, RepeaterRunStatus, RepeaterTarget } from './model';
+import type { AttackType } from '../core/intruder/attack';
+import type { PayloadSetConfig } from '../core/intruder/config';
+import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
+import type { CaptureSource, ExchangeSummary, IntruderAttackStatus, IntruderResult,
+  RepeaterRunStatus, RepeaterTarget } from './model';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -14,17 +18,38 @@ export type PortMessage =
   | { type: 'exchanges-removed'; ids: string[] }
   | { type: 'cleared' }
   | { type: 'capture-state'; tabs: TabCaptureState[] }
-  | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus };
+  | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus }
+  | { type: 'intruder-progress'; attackId: string; status: IntruderAttackStatus;
+      done: number; sent: number; skipped: number; errors: number; total: number }
+  | { type: 'intruder-result'; attackId: string; result: IntruderResult };
 
 type Failure = { ok: false; error: string };
 type Route<Request, Result = object> = { request: Request; response: ({ ok: true } & Result) | Failure };
 type Empty = Record<never, never>;
+
+/** The whole Intruder attack configuration a UI sends to start one. The SW re-parses markedRaw and rebuilds sets. */
+export interface StartIntruderRequest {
+  title: string;
+  target: RepeaterTarget;
+  markedRaw: string;
+  type: AttackType;
+  sets: PayloadSetConfig[];
+  grepMatch: GrepMatchRule[];
+  grepExtract: GrepExtractRule[];
+  throttleMs: number;
+}
+
 export interface RequestMap {
   'capture/start': Route<{ tabId: number; mode?: CaptureSource }>;
   'capture/stop': Route<{ tabId: number }>;
   'capture/state': Route<Empty, { tabs: TabCaptureState[] }>;
   'history/clear': Route<Empty>;
   'repeater/send': Route<{ tabId: string; raw: string; target: RepeaterTarget }, { runId: string }>;
+  'intruder/start': Route<{ attack: StartIntruderRequest }, { attackId: string }>;
+  'intruder/pause': Route<{ attackId: string }>;
+  'intruder/resume': Route<{ attackId: string }>;
+  'intruder/stop': Route<{ attackId: string }>;
+  'intruder/delete': Route<{ attackId: string }>;
   'settings/changed': Route<Empty>;
 }
 export type RuntimeRequest = {
@@ -57,6 +82,21 @@ export function isValidTargetHost(host: unknown): host is string {
 function validPort(port: unknown): boolean {
   return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
 }
+const ATTACK_TYPES = new Set<AttackType>(['sniper', 'battering-ram', 'pitchfork', 'cluster-bomb']);
+/** Shallow structural check of a StartIntruderRequest. The SW rebuilds sets defensively, so set contents are trusted loosely. */
+function isStartIntruder(a: unknown): a is StartIntruderRequest {
+  if (!record(a)) return false;
+  const t = a.target;
+  return typeof a.title === 'string'
+    && record(t) && (t.scheme === 'http' || t.scheme === 'https') && isValidTargetHost(t.host)
+    && (t.port === undefined || validPort(t.port))
+    && typeof a.markedRaw === 'string'
+    && typeof a.type === 'string' && ATTACK_TYPES.has(a.type as AttackType)
+    && Array.isArray(a.sets)
+    && Array.isArray(a.grepMatch) && Array.isArray(a.grepExtract)
+    && typeof a.throttleMs === 'number' && Number.isFinite(a.throttleMs) && a.throttleMs >= 0;
+}
+
 export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
   if (!record(x)) return false;
   switch (x.type) {
@@ -72,6 +112,11 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
         && (t.scheme === 'http' || t.scheme === 'https') && isValidTargetHost(t.host)
         && (t.port === undefined || validPort(t.port));
     }
+    case 'intruder/start': return isStartIntruder(x.attack);
+    case 'intruder/pause':
+    case 'intruder/resume':
+    case 'intruder/stop':
+    case 'intruder/delete': return typeof x.attackId === 'string' && !!x.attackId;
     default: return false;
   }
 }

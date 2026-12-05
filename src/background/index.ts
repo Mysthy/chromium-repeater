@@ -9,6 +9,8 @@ import { SETTINGS_STORAGE_KEY } from '../shared/settings';
 import { CaptureManager } from './capture/capture-manager';
 import { registerWebRequestListeners } from './capture/webrequest-source';
 import { onBootHooks, runBootHooks } from './recovery';
+import { deleteIntruderAttack } from '../shared/db';
+import { IntruderService } from './intruder/service';
 import { RepeaterCorrelator } from './repeater/correlate';
 import { registerRepeaterListeners } from './repeater/listeners';
 import { RepeaterService } from './repeater/service';
@@ -28,6 +30,7 @@ export interface BackgroundContext {
   settings: SettingsStore;
   writer: StorageWriter;
   manager: CaptureManager;
+  intruder: IntruderService;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
   /** Runtime message handlers. */
@@ -51,6 +54,8 @@ export function getBackground(): BackgroundContext | undefined {
 
 const recoverRepeater = ({ now }: { now: number }) =>
   recoverPendingRuns(now, message => context?.broadcast(message));
+const recoverIntruder = ({ now }: { now: number }) =>
+  context?.intruder ? context.intruder.recover(now) : Promise.resolve();
 
 export function startBackground(): BackgroundContext {
   const bootTime = Date.now();
@@ -71,6 +76,8 @@ export function startBackground(): BackgroundContext {
 
   const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
+  const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
+  if (!onBootHooks.includes(recoverIntruder)) onBootHooks.push(recoverIntruder);
 
   const handlers: RequestHandlers = {
     async 'capture/start'(request) {
@@ -94,6 +101,32 @@ export function startBackground(): BackgroundContext {
     async 'repeater/send'(request) {
       if (!chrome.declarativeNetRequest) return { ok: false, error: REPEATER_UNAVAILABLE };
       return { ok: true, runId: await repeater.send(request) };
+    },
+    async 'intruder/start'(request) {
+      if (!chrome.declarativeNetRequest) return { ok: false, error: REPEATER_UNAVAILABLE };
+      try {
+        return { ok: true, attackId: await intruder.start(request.attack) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'intruder/pause'(request) {
+      intruder.pause(request.attackId);
+      return { ok: true };
+    },
+    async 'intruder/resume'(request) {
+      intruder.resume(request.attackId);
+      return { ok: true };
+    },
+    async 'intruder/stop'(request) {
+      intruder.stop(request.attackId);
+      return { ok: true };
+    },
+    async 'intruder/delete'(request) {
+      intruder.stop(request.attackId);
+      await intruder.idle();
+      await deleteIntruderAttack(request.attackId);
+      return { ok: true };
     },
   };
 
@@ -162,6 +195,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }

@@ -62,6 +62,15 @@ export function RepeaterIcon() {
   );
 }
 
+export function IntruderIcon() {
+  return (
+    <IconFrame>
+      <path d="M8 2.2v3.1M8 10.7v3.1M2.2 8h3.1M10.7 8h3.1" />
+      <circle cx="8" cy="8" r="2.4" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>
