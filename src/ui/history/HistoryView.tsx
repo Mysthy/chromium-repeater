@@ -15,6 +15,8 @@ import { DEFAULT_HISTORY_FILTER, filterExchanges, type HistoryFilter } from './f
 import { FilterBar } from './FilterBar';
 import { HistoryComparison } from './HistoryComparison';
 import { HistoryGrid } from './HistoryGrid';
+import { HistoryTimeline } from './HistoryTimeline';
+import { WebSocketPanel } from './WebSocketPanel';
 import { LiveCaptureControl } from './LiveCaptureControl';
 import { RecordingsPanel } from './RecordingsPanel';
 import {
@@ -84,6 +86,9 @@ export function HistoryView(props: HistoryViewProps) {
   const [toolbarError, setToolbarError] = useState<string | null>(null);
 
   const [showRecordings, setShowRecordings] = useState(false);
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [showWebSockets, setShowWebSockets] = useState(false);
+  const [webSocketVersion, setWebSocketVersion] = useState(0);
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [loadingRecordings, setLoadingRecordings] = useState(false);
 
@@ -444,6 +449,7 @@ export function HistoryView(props: HistoryViewProps) {
         if (mountedRef.current) setStreamStatus('reconnecting');
       },
       onReconnect: () => {
+        setWebSocketVersion(version => version + 1);
         void resyncAfterReconnect();
       },
       onMessage: (msg: PortMessage) => {
@@ -470,6 +476,9 @@ export function HistoryView(props: HistoryViewProps) {
             setPausedQueuedCount(0);
             pendingPortEventsRef.current.push({ type: 'cleared' });
             flushPendingPortEvents();
+            break;
+          case 'websocket-changed':
+            setWebSocketVersion(version => version + 1);
             break;
           case 'capture-state':
             onCaptureStateChangeRef.current?.(msg.tabs);
@@ -877,6 +886,19 @@ export function HistoryView(props: HistoryViewProps) {
             {t('history.live.refresh')}
           </button>
           <LiveCaptureControl captureTabs={captureTabs} onCaptureStateChange={onCaptureStateChange} />
+          <button type="button" className="btn btn-sm" aria-pressed={showTimeline && !showWebSockets}
+            onClick={() => {
+              if (showWebSockets) {
+                setShowWebSockets(false);
+                setShowTimeline(true);
+              } else setShowTimeline(value => !value);
+            }}>
+            {t('timeline.title')}
+          </button>
+          <button type="button" className="btn btn-sm" aria-pressed={showWebSockets}
+            onClick={() => setShowWebSockets(value => !value)}>
+            {t('ws.title')}
+          </button>
           <span className="toolbar-count mono">
             {t('history.toolbar.rows', { filtered: filteredRows.length, total: summaries.length })}
             {loadingInitial ? t('history.toolbar.loading') : ''}
@@ -988,7 +1010,7 @@ export function HistoryView(props: HistoryViewProps) {
         />
       )}
 
-      <FilterBar
+      {!showWebSockets && <FilterBar
         filter={filter}
         onChangeFilter={setFilter}
         onResetFilter={handleResetFilter}
@@ -1004,10 +1026,15 @@ export function HistoryView(props: HistoryViewProps) {
         onSearchSubmit={handleSearchSubmit}
         onSearchCancel={handleSearchCancel}
         onSearchClear={handleSearchClear}
-      />
+      />}
 
-      <div className="history-workspace">
-        <HistoryGrid
+      {showWebSockets ? (
+        <WebSocketPanel key={storeState.generation} version={webSocketVersion} onClose={() => setShowWebSockets(false)} />
+      ) : <div className="history-workspace">
+        {showTimeline ? (
+          <HistoryTimeline key={filterKey} rows={filteredRows} selectedId={selectedId} onSelect={setSelectedId}
+            hasMore={hasMore} loadingMore={loadingMore} onLoadMore={() => void handleLoadMore()} />
+        ) : <HistoryGrid
           rows={filteredRows}
           selectedId={selectedId}
           onSelect={setSelectedId}
@@ -1019,7 +1046,7 @@ export function HistoryView(props: HistoryViewProps) {
           followNewest={followNewest}
           unseenNewCount={unseenNewCount}
           onJumpNewest={() => setUnseenNewCount(0)}
-        />
+        />}
         <div className="history-compare-controls">
           <button
             type="button" className="btn btn-sm"
@@ -1060,7 +1087,7 @@ export function HistoryView(props: HistoryViewProps) {
         ) : (
           <ExchangeInspector selectedId={selectedId} selectedVersion={selectedVersion} />
         )}
-      </div>
+      </div>}
     </div>
   );
 }

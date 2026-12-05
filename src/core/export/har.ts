@@ -9,11 +9,22 @@ export interface ExportOptions { redact?: boolean; includeBodies: boolean; polic
 export function exportContent(info: BodyInfo, bytes: Uint8Array | undefined, mimeType: string, opts: ExportOptions) {
   if (!opts.includeBodies || info.state !== 'captured' || !bytes) return {};
   const type = mimeType.split(';', 1)[0].toLowerCase().trim();
+  if (opts.redact !== false) {
+    const form = type === 'application/x-www-form-urlencoded';
+    const json = type.endsWith('/json') || type.endsWith('+json');
+    if (info.truncated || (!form && !json) || !isProbablyText(bytes)) return { _bodyOmitted: 'redaction' };
+    const text = utf8Decode(bytes);
+    if (form) {
+      try { decodeURIComponent(text); } catch { return { _bodyOmitted: 'redaction' }; }
+    } else if (!/^[{\[]/.test(text.trimStart())) return { _bodyOmitted: 'redaction' };
+    const redacted = redactBody(text, mimeType, opts.policy);
+    return redacted === '[REDACTED]' ? { _bodyOmitted: 'redaction' } : { text: redacted };
+  }
   const textual = type.startsWith('text/') || /(?:[+/](?:json|xml)|\/(?:javascript|graphql|x-www-form-urlencoded))$/.test(type);
   const binary = /^(?:image|audio|video|font)\//.test(type) || /^application\/(?:octet-stream|pdf|zip|gzip)$/.test(type);
   if ((binary && !textual) || !isProbablyText(bytes)) return { text: base64Encode(bytes), encoding: 'base64' };
   const text = utf8Decode(bytes);
-  return { text: opts.redact === false ? text : redactBody(text, mimeType, opts.policy) };
+  return { text };
 }
 export function exportMetadata(e: Exchange, opts: ExportOptions): Exchange {
   if (opts.redact === false) return e;
@@ -42,6 +53,7 @@ function harEntry(input: ExportEntry, opts: ExportOptions) {
     request: {
       method: e.method, url: e.url, httpVersion: version, headers: e.requestHeaders, cookies: [], queryString,
       headersSize: -1, bodySize: e.requestBody.size ?? input.requestBody?.length ?? -1, _bodyState: e.requestBody.state,
+      ...(request._bodyOmitted ? { _bodyOmitted: request._bodyOmitted } : {}),
       ...(request.text === undefined ? {} : { postData: { mimeType: requestMime || 'application/octet-stream', ...request } }),
     },
     response: {

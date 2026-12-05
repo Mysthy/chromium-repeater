@@ -5,6 +5,7 @@
 import type { PortMessage, TabCaptureState } from '../../shared/messages';
 import type { CaptureSource, Recording } from '../../shared/model';
 import type { Settings } from '../../shared/settings';
+import type { WebSocketMode } from '../../shared/websocket';
 import { buildGapRow, CAPTURE_GAPS_KEY, CAPTURE_STATE_KEY, parseSavedGaps, parseSavedState, planRecovery,
   GAP_RESTART_REASON, type GapParams, type SavedCaptureTab } from '../recovery';
 import type { StorageWriter } from '../storage/writer';
@@ -24,6 +25,7 @@ interface TabEntry {
   popup: boolean;
 }
 type OpenGap = Omit<GapParams, 'to'>;
+interface CaptureOptions { popup?: boolean; webSocketMode?: WebSocketMode }
 
 export interface CaptureManagerDeps {
   writer: StorageWriter;
@@ -63,6 +65,7 @@ export class CaptureManager {
     this.cdp = new CdpSource({
       registry: this.registry, sink, now: this.now, getSettings: deps.getSettings,
       budget: () => this.budget(),
+      writeSocket: (connection, frame) => deps.writer.putWebSocket(connection, frame),
       onDetached: (tabId, reason) => { void this.handleDetached(tabId, reason); },
       onActivity: tabId => this.touch(tabId),
     });
@@ -111,7 +114,7 @@ export class CaptureManager {
     return run;
   }
 
-  start(tabId: number, mode: CaptureSource = 'cdp', opts: { popup?: boolean } = {}): Promise<StartResult> {
+  start(tabId: number, mode: CaptureSource = 'cdp', opts: CaptureOptions = {}): Promise<StartResult> {
     return this.serialize(tabId, () => this.startNow(tabId, mode, opts));
   }
 
@@ -120,7 +123,7 @@ export class CaptureManager {
     return this.serialize(tabId, () => this.stopNow(tabId, reason));
   }
 
-  private async startNow(tabId: number, mode: CaptureSource, opts: { popup?: boolean }): Promise<StartResult> {
+  private async startNow(tabId: number, mode: CaptureSource, opts: CaptureOptions): Promise<StartResult> {
     const existing = this.tabs.get(tabId);
     if (existing && existing.state.mode === mode) return { ok: true };
     if (mode === 'webRequest') {
@@ -142,7 +145,8 @@ export class CaptureManager {
     };
     if (mode === 'cdp') {
       try {
-        await this.cdp.start(tabId, { recordingId, ...(opts.popup ? { flags: ['popup' as const] } : {}) });
+        await this.cdp.start(tabId, { recordingId, webSocketMode: opts.webSocketMode,
+          ...(opts.popup ? { flags: ['popup' as const] } : {}) });
       } catch (error) {
         undoMode();
         return { ok: false, error: errorMessage(error) };
@@ -155,7 +159,9 @@ export class CaptureManager {
     }
     this.deps.writer.putRecording(recording);
     this.tabs.set(tabId, {
-      state: { tabId, mode, recordingId, since: at }, recording, lastEventAt: at, popup: !!opts.popup,
+      state: { tabId, mode, recordingId, since: at,
+        ...(mode === 'cdp' && opts.webSocketMode ? { webSocketMode: opts.webSocketMode } : {}) },
+      recording, lastEventAt: at, popup: !!opts.popup,
     });
     this.closeOpenGap(tabId, at);
     this.stateChanged();
@@ -165,7 +171,7 @@ export class CaptureManager {
   private async stopNow(tabId: number, reason: string): Promise<void> {
     const entry = this.tabs.get(tabId);
     if (!entry) return;
-    if (entry.state.mode === 'cdp') await this.cdp.stop(tabId);
+    if (entry.state.mode === 'cdp') await this.cdp.stop(tabId, reason === 'tab closed' ? 'tab-closed' : 'stopped');
     // webRequest: requests already owned keep completing; new ones are no longer admitted.
     this.registry.setMode(tabId, 'off', this.now());
     this.endRecording(entry, reason);
@@ -174,6 +180,7 @@ export class CaptureManager {
   }
 
   async clearHistory(): Promise<void> {
+    this.cdp.clearWebSockets();
     await this.deps.writer.clearAll();
     // Active recordings must stay known to the store.
     for (const entry of this.tabs.values()) if (entry.recording) this.deps.writer.putRecording(entry.recording);
@@ -294,7 +301,7 @@ export class CaptureManager {
           this.registry.forgetTab(action.tabId);
           break;
         case 'reattach': {
-          const result = await this.start(action.tabId, 'cdp', { popup: action.popup });
+          const result = await this.start(action.tabId, 'cdp', { popup: action.popup, webSocketMode: action.webSocketMode });
           if (!result.ok) this.markFailed(action.tabId, `Could not re-attach after restart: ${result.error}`);
           break;
         }

@@ -264,7 +264,7 @@ export function SettingsView(props: SettingsViewProps) {
             <span>{t('settings.bodies.maxSize', { size: formatBytes(parsePositiveMiB(maxBodyMiB, draft.maxBodyBytes)) })}</span>
             <input
               type="number"
-              step="0.5"
+              step="any"
               min="0.1"
               className="input mono"
               value={maxBodyMiB}
@@ -331,7 +331,7 @@ export function SettingsView(props: SettingsViewProps) {
             <input
               type="number"
               min="100"
-              step="500"
+              step="1"
               className="input mono"
               value={draft.maxExchanges}
               onChange={e => {
@@ -349,7 +349,7 @@ export function SettingsView(props: SettingsViewProps) {
             <input
               type="number"
               min="1"
-              step="16"
+              step="any"
               className="input mono"
               value={maxBodyStoreMiB}
               onChange={e => {
@@ -413,7 +413,7 @@ export function SettingsView(props: SettingsViewProps) {
             <span>{t('settings.searchExport.perBody', { size: formatBytes(parsePositiveMiB(searchPerBodyMiB, draft.searchMaxBytesPerBody)) })}</span>
             <input
               type="number"
-              step="0.25"
+              step="any"
               min="0.1"
               className="input mono"
               value={searchPerBodyMiB}

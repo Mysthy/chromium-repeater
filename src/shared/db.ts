@@ -1,9 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
 import { toSummary, type BodyRecord, type Exchange, type ExchangeSummary, type Recording,
   type RepeaterRun, type RepeaterTab } from './model';
+import type { WebSocketConnection, WebSocketFrameRecord } from './websocket';
 
 export const DB_NAME = 'chromium-repeater';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export interface RepeaterDB extends DBSchema {
   exchanges: { key: string; value: Exchange; indexes: {
     'by-startedAt': number; 'by-host': string; 'by-recording': string; 'by-tab': number; 'by-lastAccessed': number;
@@ -13,6 +14,8 @@ export interface RepeaterDB extends DBSchema {
   repeaterTabs: { key: string; value: RepeaterTab; indexes: { 'by-order': number } };
   repeaterRuns: { key: string; value: RepeaterRun; indexes: { 'by-tab': string; 'by-status': string } };
   meta: { key: string; value: { key: string; value: unknown } };
+  wsConnections: { key: string; value: WebSocketConnection; indexes: { 'by-recording': string; 'by-activity': number } };
+  wsFrames: { key: [string, number]; value: WebSocketFrameRecord; indexes: { 'by-time': number; 'by-payload': number } };
 }
 
 export type Database = IDBPDatabase<RepeaterDB>;
@@ -41,6 +44,16 @@ export const MIGRATIONS: readonly Migration[] = [{
     runs.createIndex('by-tab', 'tabId');
     runs.createIndex('by-status', 'status');
     db.createObjectStore('meta', { keyPath: 'key' });
+  },
+}, {
+  version: 2,
+  apply(db) {
+    const connections = db.createObjectStore('wsConnections', { keyPath: 'id' });
+    connections.createIndex('by-recording', 'recordingId');
+    connections.createIndex('by-activity', 'lastActivityAt');
+    const frames = db.createObjectStore('wsFrames', { keyPath: ['connectionId', 'sequence'] });
+    frames.createIndex('by-time', 'at');
+    frames.createIndex('by-payload', 'payloadAt');
   },
 }];
 
@@ -129,6 +142,31 @@ export function readResponsePair(leftId: string, rightId: string) {
 }
 
 export const listRecordings = () => withDb(db => db.getAll('recordings'));
+export const listWebSocketConnections = () => withDb(db => db.getAllFromIndex('wsConnections', 'by-activity'));
+export const getWebSocketFrame = (id: string, sequence: number) => withDb(db => db.get('wsFrames', [id, sequence]));
+
+export function webSocketFrameRange(id: string, before: number = Number.MAX_SAFE_INTEGER) {
+  return IDBKeyRange.bound([id, 0], [id, before], false, true);
+}
+
+export function listWebSocketFrames(id: string, before?: number, limit = 100) {
+  return withDb(async db => {
+    const tx = db.transaction('wsFrames');
+    const range = webSocketFrameRange(id, before);
+    const total = tx.store.count(webSocketFrameRange(id));
+    const frames: Omit<WebSocketFrameRecord, 'payload' | 'payloadAt'>[] = [];
+    let cursor = await tx.store.openCursor(range, 'prev');
+    while (cursor && frames.length <= limit) {
+      const { payload: _payload, payloadAt: _indexed, ...metadata } = cursor.value;
+      frames.push(metadata);
+      if (frames.length > limit) break;
+      cursor = await cursor.continue();
+    }
+    const result = { frames: frames.slice(0, limit), hasMore: frames.length > limit, total: await total };
+    await tx.done;
+    return result;
+  });
+}
 export const listRepeaterTabs = () => withDb(db => db.getAllFromIndex('repeaterTabs', 'by-order'));
 export const listRunsForTab = (tabId: string) => withDb(db => db.getAllFromIndex('repeaterRuns', 'by-tab', tabId));
 export const putRepeaterTab = (tab: RepeaterTab) => withDb(db => db.put('repeaterTabs', tab));

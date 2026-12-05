@@ -12,6 +12,8 @@ import { openDb, type RepeaterDB } from '../../shared/db';
 import type { PortMessage } from '../../shared/messages';
 import { toSummary, type BodyRecord, type Exchange, type Recording } from '../../shared/model';
 import type { Settings } from '../../shared/settings';
+import { withoutWebSocketPayload, type WebSocketConnection, type WebSocketFrameRecord } from '../../shared/websocket';
+import { HISTORY_WRITE_STORES, WS_BYTES_KEY, writeWebSocketJournal } from './websocket';
 
 type Db = IDBPDatabase<RepeaterDB>;
 type PruneTx = IDBPTransaction<RepeaterDB, ['exchanges', 'bodies', 'meta'], 'readwrite'>;
@@ -20,6 +22,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DELETE_CHUNK = 500;
 const MAX_BACKOFF_MS = 30_000;
 const MAX_DROPPED_REMEMBERED = 5000;
+const MAX_PENDING_SOCKETS = 512;
+const MAX_PENDING_FRAMES = 1024;
+const MAX_PENDING_FRAME_BYTES = 2 * 1024 * 1024;
 /** Share of the stored body bytes freed on QuotaExceededError (at least the size of the failed batch). */
 const QUOTA_EVICT_SHARE = 0.25;
 export const DROPPED_BODY_REASON = 'body dropped: storage writes keep failing and the pending queue is full';
@@ -49,6 +54,9 @@ export class StorageWriter {
   private exchanges = new Map<string, Exchange>();
   private bodies = new Map<string, BodyRecord>();
   private recordings = new Map<string, Recording>();
+  private sockets = new Map<string, WebSocketConnection>();
+  private frames: WebSocketFrameRecord[] = [];
+  private pendingFrameBytes = 0;
   private pendingBodyBytes = 0;
   private dropped = new Map<string, DroppedBody>();
   /** Bumped by clearAll: a batch taken before a clear must never be written or restored after it. */
@@ -75,7 +83,7 @@ export class StorageWriter {
   }
 
   get pendingCount(): number {
-    return this.exchanges.size + this.bodies.size + this.recordings.size;
+    return this.exchanges.size + this.bodies.size + this.recordings.size + this.sockets.size + this.frames.length;
   }
 
   putExchange(exchange: Exchange): void {
@@ -95,6 +103,34 @@ export class StorageWriter {
     this.schedule();
   }
 
+  putWebSocket(connection: WebSocketConnection, frame?: WebSocketFrameRecord): void {
+    this.sockets.set(connection.id, connection);
+    if (frame) this.addFrame(frame);
+    this.limitSockets();
+    this.schedule();
+  }
+
+  private limitSockets(): void {
+    while (this.sockets.size > MAX_PENDING_SOCKETS) {
+      const id = this.sockets.keys().next().value;
+      if (id === undefined) break;
+      this.sockets.delete(id);
+    }
+  }
+
+  private addFrame(frame: WebSocketFrameRecord): void {
+    let bytes = frame.payload?.byteLength ?? 0;
+    if (this.pendingFrameBytes + bytes > Math.min(MAX_PENDING_FRAME_BYTES, this.opts.getSettings().bodyBudgetBytes)) {
+      frame = withoutWebSocketPayload(frame, 'budget');
+      bytes = 0;
+    }
+    this.frames.push(frame);
+    this.pendingFrameBytes += bytes;
+    if (this.frames.length > MAX_PENDING_FRAMES) {
+      this.pendingFrameBytes -= this.frames.shift()?.payload?.byteLength ?? 0;
+    }
+  }
+
   /** Commit everything queued so far. Calls are serialized. */
   flush(): Promise<void> {
     const epoch = this.epoch;
@@ -110,19 +146,26 @@ export class StorageWriter {
     this.epoch++;
     this.exchanges.clear();
     this.clearBodies();
+    this.sockets.clear();
+    this.frames = [];
+    this.pendingFrameBytes = 0;
     this.dropped.clear();
     this.recordings = new Map([...this.recordings].filter(([, r]) => r.endedAt === undefined));
     return this.enqueue(async () => {
       this.cancelTimer();
       await this.withDb(async db => {
-        const tx = db.transaction(['exchanges', 'bodies', 'recordings', 'meta'], 'readwrite');
-        await Promise.all([tx.objectStore('exchanges').clear(), tx.objectStore('bodies').clear()]);
+        const tx = db.transaction(HISTORY_WRITE_STORES, 'readwrite');
+        await Promise.all([
+          tx.objectStore('exchanges').clear(), tx.objectStore('bodies').clear(),
+          tx.objectStore('wsConnections').clear(), tx.objectStore('wsFrames').clear(),
+        ]);
         let cursor = await tx.objectStore('recordings').openCursor();
         while (cursor) {
           if (cursor.value.endedAt !== undefined) await cursor.delete();
           cursor = await cursor.continue();
         }
         await tx.objectStore('meta').put({ key: BODY_BYTES_META_KEY, value: 0 });
+        await tx.objectStore('meta').delete(WS_BYTES_KEY);
         await tx.done;
       });
       this.bodyBytes = 0;
@@ -150,6 +193,23 @@ export class StorageWriter {
   /** Delete exchanges older than metadataRetentionDays. Throttled unless forced. */
   sweepRetention(force = false): Promise<void> {
     return this.enqueue(() => this.doRetention(force));
+  }
+
+  interruptOpenSockets(at: number): Promise<void> {
+    return this.enqueue(() => this.withDb(async db => {
+      const tx = db.transaction('wsConnections', 'readwrite');
+      let changed = false;
+      let cursor = await tx.store.openCursor();
+      while (cursor) {
+        if (cursor.value.endedAt === undefined) {
+          await cursor.update({ ...cursor.value, status: 'interrupted', endedAt: at });
+          changed = true;
+        }
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+      if (changed) this.opts.broadcast({ type: 'websocket-changed' });
+    }));
   }
 
   /**
@@ -332,23 +392,28 @@ export class StorageWriter {
     const exchanges = this.exchanges;
     const bodies = this.bodies;
     const recordings = this.recordings;
+    const sockets = this.sockets;
+    const frames = this.frames;
     const batchBodyBytes = this.pendingBodyBytes;
     this.exchanges = new Map();
     this.bodies = new Map();
     this.recordings = new Map();
+    this.sockets = new Map();
+    this.frames = [];
+    this.pendingFrameBytes = 0;
     this.pendingBodyBytes = 0;
 
     let committed: Exchange[];
     try {
       try {
-        committed = await this.writeBatch(exchanges, bodies, recordings);
+        committed = await this.writeBatch(exchanges, bodies, recordings, sockets, frames);
       } catch (error) {
         if (!isQuotaError(error)) throw error;
         // The browser refused the write for lack of space: make room by evicting stored bodies, then retry once.
         const evicted = await this.evictForQuota(batchBodyBytes);
         if (!evicted.length) throw error;
         this.broadcastExchanges(evicted);
-        committed = await this.writeBatch(exchanges, bodies, recordings);
+        committed = await this.writeBatch(exchanges, bodies, recordings, sockets, frames);
       }
     } catch (error) {
       this.bodyBytes = undefined;
@@ -357,6 +422,12 @@ export class StorageWriter {
         for (const [id, ex] of exchanges) if (!this.exchanges.has(id)) this.exchanges.set(id, this.withoutDroppedBodies(ex));
         for (const [id, body] of bodies) if (!this.bodies.has(id)) this.setBody(body);
         for (const [id, rec] of recordings) if (!this.recordings.has(id)) this.recordings.set(id, rec);
+        this.sockets = new Map([...sockets, ...this.sockets]);
+        this.limitSockets();
+        const newerFrames = this.frames;
+        this.frames = [];
+        this.pendingFrameBytes = 0;
+        for (const frame of [...frames, ...newerFrames].slice(-MAX_PENDING_FRAMES)) this.addFrame(frame);
         this.enforcePendingCaps();
       }
       this.failures++;
@@ -372,12 +443,13 @@ export class StorageWriter {
   /** One transaction: bodies first, then the rows that point at them. Returns the rows that were written. */
   private async writeBatch(
     exchanges: Map<string, Exchange>, bodies: Map<string, BodyRecord>, recordings: Map<string, Recording>,
+    sockets: Map<string, WebSocketConnection>, frames: WebSocketFrameRecord[],
   ): Promise<Exchange[]> {
     const committed: Exchange[] = [];
     await this.withDb(async db => {
       committed.length = 0;
       let bytes = await this.loadBodyBytes(db);
-      const tx = db.transaction(['exchanges', 'bodies', 'recordings', 'meta'], 'readwrite');
+      const tx = db.transaction(HISTORY_WRITE_STORES, 'readwrite');
       const bodyStore = tx.objectStore('bodies');
       for (const body of bodies.values()) {
         const old = await bodyStore.get(body.id);
@@ -398,9 +470,14 @@ export class StorageWriter {
         committed.push(row);
       }
       for (const recording of recordings.values()) await tx.objectStore('recordings').put(recording);
+      const settings = this.opts.getSettings();
+      const wsChanged = sockets.size > 0 && await writeWebSocketJournal(
+        tx, sockets, frames, this.opts.now() - settings.metadataRetentionDays * DAY_MS, settings.maxBodyStoreBytes,
+      );
       await tx.objectStore('meta').put({ key: BODY_BYTES_META_KEY, value: bytes });
       await tx.done;
       this.bodyBytes = bytes;
+      if (wsChanged) this.opts.broadcast({ type: 'websocket-changed' });
     });
     return committed;
   }
@@ -451,7 +528,8 @@ export class StorageWriter {
     let updated: Exchange[] = [];
     const removedIds: string[] = [];
     await this.withDb(async db => {
-      updated = await this.evictBodies(db, settings.maxBodyStoreBytes);
+      const socketBytes = (await db.get('meta', WS_BYTES_KEY))?.value;
+      updated = await this.evictBodies(db, Math.max(0, settings.maxBodyStoreBytes - (typeof socketBytes === 'number' ? socketBytes : 0)));
       let excess = (await db.count('exchanges')) - settings.maxExchanges;
       while (excess > 0) {
         const ids = await this.deleteOldest(db, Math.min(excess, DELETE_CHUNK));
@@ -537,6 +615,10 @@ export class StorageWriter {
         cursor = await cursor.continue();
       }
       await tx.done;
+      const journalTx = db.transaction(HISTORY_WRITE_STORES, 'readwrite');
+      const wsChanged = await writeWebSocketJournal(journalTx, new Map(), [], cutoff, this.opts.getSettings().maxBodyStoreBytes);
+      await journalTx.done;
+      if (wsChanged) this.opts.broadcast({ type: 'websocket-changed' });
     });
     if (removed.length) this.opts.broadcast({ type: 'exchanges-removed', ids: removed });
   }

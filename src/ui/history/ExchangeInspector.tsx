@@ -9,6 +9,8 @@ import { useI18n } from '../i18n';
 import { localizeBodyState, localizeHeaderProvenance } from '../i18n/historyHelpers';
 import { formatBytes, formatDateTime, getGapInfo, getWireStatus } from '../lib/format';
 import { prettyPrintBody } from './pretty';
+import { ExchangeContext } from './ExchangeContext';
+import { StructureView } from './StructureView';
 import {
   buildRepeaterRequest,
   buildRepeaterTarget,
@@ -22,7 +24,7 @@ import {
   type HeaderProvenanceSource,
 } from './raw';
 
-type InspectorTab = 'raw' | 'pretty' | 'hex' | 'headers';
+type InspectorTab = 'raw' | 'pretty' | 'hex' | 'headers' | 'structure';
 
 export interface ExchangeInspectorProps {
   selectedId: string | null;
@@ -133,7 +135,7 @@ function MessagePane(props: MessagePaneProps) {
         <div className="inspector-pane-title-row">
           <span className="pane-title">{title}</span>
           <div className="tab-strip" role="tablist">
-            {(['raw', 'pretty', 'hex', 'headers'] as const).map(tab => (
+            {(['raw', 'pretty', 'hex', 'headers', 'structure'] as const).map(tab => (
               <button
                 key={tab}
                 type="button"
@@ -282,6 +284,14 @@ function MessagePane(props: MessagePaneProps) {
           ) : (
             <div className="empty-pane">{bodyStateText}</div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'structure' && (
+        <div className="inspector-body">
+          {bodyBytes
+            ? <StructureView key={exchangeId} bytes={bodyBytes} mime={mimeType} truncated={!!bodyInfo.truncated} />
+            : <div className="empty-pane">{bodyStateText}</div>}
         </div>
       )}
 
@@ -599,6 +609,7 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
         </div>
       </div>
 
+      <ExchangeContext exchange={activeExchange} />
       <div className="inspector-split">
         <MessagePane
           exchangeId={activeExchange.id}
