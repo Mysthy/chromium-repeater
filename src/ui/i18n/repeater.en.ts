@@ -160,9 +160,9 @@ export const REPEATER_EN = {
   'repeater.render.loadExternal': 'Load external CSS & images',
   'repeater.render.loadExternalTitle':
     'Off by default so rendering makes no network requests. Scripts remain blocked.',
-  'repeater.render.offlineHint': 'Offline preview: scripts and external requests are blocked.',
+  'repeater.render.offlineHint': 'Offline preview: scripts, external requests and link navigation are blocked.',
   'repeater.render.externalWarn':
-    'External CSS and images enabled using {origin} as base URL. Scripts remain blocked.',
+    'External CSS and images enabled using {origin} as base URL. Scripts and link navigation remain blocked.',
   'repeater.render.capped': 'Showing only the first {limit} of {total} in Render.',
   'repeater.render.truncated':
     'The stored response body was truncated at the Settings size limit; rendered output may be incomplete.',

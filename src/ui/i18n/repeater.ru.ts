@@ -161,9 +161,9 @@ export const REPEATER_RU: Record<keyof typeof REPEATER_EN, string> = {
   'repeater.render.loadExternal': 'Подгружать внешние CSS и изображения',
   'repeater.render.loadExternalTitle':
     'По умолчанию выключено, чтобы рендер не делал сетевых запросов. Скрипты всегда заблокированы.',
-  'repeater.render.offlineHint': 'Офлайн-предпросмотр: скрипты и внешние запросы заблокированы.',
+  'repeater.render.offlineHint': 'Офлайн-предпросмотр: скрипты, внешние запросы и переходы по ссылкам заблокированы.',
   'repeater.render.externalWarn':
-    'Подгрузка внешних CSS и изображений включена (базовый URL: {origin}). Скрипты по-прежнему заблокированы.',
+    'Подгрузка внешних CSS и изображений включена (базовый URL: {origin}). Скрипты и переходы по ссылкам по-прежнему заблокированы.',
   'repeater.render.capped': 'В рендере показаны только первые {limit} из {total}.',
   'repeater.render.truncated':
     'Сохранённое тело ответа обрезано по лимиту в Настройках; рендер может быть неполным.',

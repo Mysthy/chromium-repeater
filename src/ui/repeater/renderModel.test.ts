@@ -7,6 +7,7 @@ import {
   decodeBodyText,
   escapeHtmlAttr,
   extractCharset,
+  neutralizeLinkTargets,
   neutralizeMetaRefresh,
   parseMimeBase,
   safeBaseHref,
@@ -91,7 +92,8 @@ test('buildSandboxHtml injects strict offline CSP before any HTML comments or bo
       '<!doctype html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\';">',
     ),
   );
-  assert.ok(!offline.includes('<base '));
+  assert.ok(offline.includes("form-action 'none';\"><base target=\"_blank\">"));
+  assert.ok(!offline.includes('<base href'));
 
   const commentedBypass = '<!--<head>--><html><head></head><body><img src="https://evil.example/track"></body></html>';
   const hardened = buildSandboxHtml(commentedBypass, { allowExternal: false });
@@ -100,9 +102,22 @@ test('buildSandboxHtml injects strict offline CSP before any HTML comments or bo
 
   const external = buildSandboxHtml(raw, { baseUrl: 'https://example.com/app/a"b', allowExternal: true });
   assert.ok(external.includes("style-src 'unsafe-inline' http: https: data:; img-src http: https: data:; font-src http: https: data:; form-action 'none';"));
-  assert.ok(external.includes('<base href="https://example.com/app/a%22b">'));
+  assert.ok(external.includes('<base href="https://example.com/app/a%22b" target="_blank">'));
   assert.equal(escapeHtmlAttr('&"<>'), '&amp;&quot;&lt;&gt;');
 
   const fragment = '<div>Hello</div>';
   assert.ok(buildSandboxHtml(fragment, { allowExternal: false }).startsWith('<head><meta http-equiv="Content-Security-Policy"'));
+});
+
+test('neutralizeLinkTargets strips link and form targets so the frame never navigates', () => {
+  const html = '<a href="/login" target="_self">x</a><AREA TARGET=_top href=/m><form target="f" action=/s></form>'
+    + '<abbr target="keep">t</abbr><a href="/q?target=1">y</a><a data-x="a > b" target="_parent">z</a>';
+  const out = neutralizeLinkTargets(html);
+  assert.equal(out,
+    '<a href="/login" data-blocked-target="_self">x</a><AREA data-blocked-target=_top href=/m><form data-blocked-target="f" action=/s></form>'
+    + '<abbr target="keep">t</abbr><a href="/q?target=1">y</a><a data-x="a > b" data-blocked-target="_parent">z</a>');
+
+  const built = buildSandboxHtml('<html><head><base target="_self"></head><a href="/a" target="_top">a</a></html>', { allowExternal: false });
+  assert.ok(built.indexOf('<base target="_blank">') < built.indexOf('<base target="_self">'));
+  assert.ok(built.includes('<a href="/a" data-blocked-target="_top">'));
 });

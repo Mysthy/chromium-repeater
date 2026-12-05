@@ -97,31 +97,52 @@ function scanHtmlTagEnd(html: string, start: number): number {
   return html.length;
 }
 
-export function neutralizeMetaRefresh(html: string): string {
+/** Rewrites every `<tagName ...>` start tag (quote-aware) with `rewrite`, leaving the rest of the HTML intact. */
+function rewriteStartTags(html: string, tagName: string, rewrite: (tag: string) => string): string {
   const lower = html.toLowerCase();
+  const open = `<${tagName}`;
   const out: string[] = [];
   let cursor = 0;
 
   while (cursor < html.length) {
-    const idx = lower.indexOf('<meta', cursor);
+    const idx = lower.indexOf(open, cursor);
     if (idx < 0) {
       out.push(html.slice(cursor));
       break;
     }
-    const nextChar = html[idx + 5];
+    const nextChar = html[idx + open.length];
     if (nextChar && !/[\s/>]/.test(nextChar)) {
-      out.push(html.slice(cursor, idx + 5));
-      cursor = idx + 5;
+      out.push(html.slice(cursor, idx + open.length));
+      cursor = idx + open.length;
       continue;
     }
     out.push(html.slice(cursor, idx));
-    const tagEnd = scanHtmlTagEnd(html, idx + 5);
-    const tag = html.slice(idx, tagEnd);
-    out.push(tag.replace(/(^|[\s/])http-equiv(?=\s*=|\s|\/|>|$)/gi, '$1data-blocked-equiv'));
+    const tagEnd = scanHtmlTagEnd(html, idx + open.length);
+    out.push(rewrite(html.slice(idx, tagEnd)));
     cursor = tagEnd;
   }
 
   return out.join('');
+}
+
+export function neutralizeMetaRefresh(html: string): string {
+  return rewriteStartTags(html, 'meta', tag =>
+    tag.replace(/(^|[\s/])http-equiv(?=\s*=|\s|\/|>|$)/gi, '$1data-blocked-equiv'));
+}
+
+/**
+ * Drops per-element `target` attributes on links and forms so the injected `<base target="_blank">` applies to them.
+ * The sandbox has no `allow-popups`, so a click is refused instead of navigating the preview frame. Without this a
+ * relative link resolves against the extension page and Chromium shows its ERR_BLOCKED_BY_CLIENT page, and an
+ * absolute link loads the live site inside the "offline" preview.
+ */
+export function neutralizeLinkTargets(html: string): string {
+  let out = html;
+  for (const tagName of ['a', 'area', 'form']) {
+    out = rewriteStartTags(out, tagName, tag =>
+      tag.replace(/(^|[\s/])target(?=\s*=|\s|\/|>|$)/gi, '$1data-blocked-target'));
+  }
+  return out;
 }
 
 const OFFLINE_CSP =
@@ -133,12 +154,13 @@ export function buildSandboxHtml(
   rawHtml: string,
   opts: { baseUrl?: string; allowExternal: boolean },
 ): string {
-  const cleaned = neutralizeMetaRefresh(rawHtml).replace(/^\uFEFF/, '');
+  const cleaned = neutralizeLinkTargets(neutralizeMetaRefresh(rawHtml)).replace(/^\uFEFF/, '');
   const csp = opts.allowExternal ? EXTERNAL_CSP : OFFLINE_CSP;
   const safeHref = opts.allowExternal && opts.baseUrl ? safeBaseHref(opts.baseUrl) : null;
+  // The first <base> carrying a target wins over the page's own, so every link opens as a refused popup.
   const headAdditions =
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
-    (safeHref ? `<base href="${escapeHtmlAttr(safeHref)}">` : '');
+    (safeHref ? `<base href="${escapeHtmlAttr(safeHref)}" target="_blank">` : '<base target="_blank">');
 
   const doctypeMatch = /^\s*<!doctype\b[^>]*>\s*/i.exec(cleaned);
   if (doctypeMatch) {
