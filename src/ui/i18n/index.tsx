@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import type { LanguageSetting } from '../../shared/settings';
+import { COLLABORATOR_EN, COLLABORATOR_RU } from './collaborator';
 import { COMMON_EN, COMMON_RU } from './common';
 import { COMPARER_EN, COMPARER_RU } from './comparer';
 import { DECODER_EN, DECODER_RU } from './decoder';
@@ -36,6 +37,7 @@ export const MESSAGES = {
     ...SCANNER_EN,
     ...SEQUENCER_EN,
     ...WSREPEATER_EN,
+    ...COLLABORATOR_EN,
   },
   ru: {
     ...COMMON_RU,
@@ -51,6 +53,7 @@ export const MESSAGES = {
     ...SCANNER_RU,
     ...SEQUENCER_RU,
     ...WSREPEATER_RU,
+    ...COLLABORATOR_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

@@ -1,3 +1,4 @@
+import type { CollaboratorConfig } from '../core/collaborator/types';
 import { deepFreeze } from '../core/freeze';
 import type { MatchReplacePart, MatchReplacePhase, MatchReplaceRule } from '../core/intercept/rules';
 import { EMPTY_SCOPE, type Scope, type ScopeRule } from '../core/scope';
@@ -22,6 +23,8 @@ export interface Settings {
   searchMaxBytesPerBody: number;
   searchMaxTotalBytes: number;
   redactExportsByDefault: boolean;
+  /** Optional Collaborator / OOB config (§9). Empty fields ⇒ disabled; a real feature needs an external server. */
+  collaborator: CollaboratorConfig;
 }
 const MiB = 1024 * 1024;
 export const SETTINGS_STORAGE_KEY = 'settings';
@@ -48,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = deepFreeze({
   searchMaxBytesPerBody: MiB,
   searchMaxTotalBytes: 64 * MiB,
   redactExportsByDefault: true,
+  collaborator: { serverUrl: '', baseDomain: '' },
 });
 
 type NumericKey = 'maxBodyBytes' | 'bodyBudgetBytes' | 'maxConcurrentBodyReads' | 'maxExchanges'
@@ -108,6 +112,30 @@ function readMatchReplaceRules(rules: unknown): MatchReplaceRule[] {
       ...(r.name === undefined ? {} : { name: r.name }),
     }));
 }
+/**
+ * Validates the optional Collaborator config defensively. The server URL is accepted only when it parses as an
+ * http(s) URL (stored normalized, without query/fragment); anything else becomes ''. The base domain is accepted
+ * only as a plain dotted hostname (lowercased); anything else becomes ''. Both empty ⇒ the feature stays disabled.
+ */
+export function readCollaboratorConfig(raw: unknown): CollaboratorConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<CollaboratorConfig>;
+  let serverUrl = '';
+  if (typeof r.serverUrl === 'string' && r.serverUrl.trim()) {
+    try {
+      const url = new URL(r.serverUrl.trim());
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        serverUrl = `${url.protocol}//${url.host}${url.pathname}`.replace(/\/$/, '');
+      }
+    } catch { /* invalid URL ⇒ leave empty */ }
+  }
+  let baseDomain = '';
+  if (typeof r.baseDomain === 'string') {
+    const host = r.baseDomain.trim().toLowerCase().replace(/^\.+/, '').replace(/\.+$/, '');
+    if (host && host.length <= 253 && /^(?:[a-z0-9_-]+\.)+[a-z0-9_-]+$/.test(host)) baseDomain = host;
+  }
+  return { serverUrl, baseDomain };
+}
+
 export function mergeSettings(partial: Partial<Settings> | null = {}): Settings {
   const p = partial ?? {};
   const settings: Settings = {
@@ -117,6 +145,7 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
       ? p.bodyMimeAllowlist.filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim().toLowerCase())
       : [...DEFAULT_SETTINGS.bodyMimeAllowlist],
     matchReplaceRules: readMatchReplaceRules(p.matchReplaceRules),
+    collaborator: readCollaboratorConfig(p.collaborator),
   };
   if (p.language === 'auto' || p.language === 'en' || p.language === 'ru') {
     settings.language = p.language;

@@ -141,6 +141,18 @@ export function WsRepeaterIcon() {
   );
 }
 
+export function CollaboratorIcon() {
+  return (
+    <IconFrame>
+      <circle cx="8" cy="8" r="2" />
+      <circle cx="3.2" cy="3.2" r="1.3" />
+      <circle cx="12.8" cy="3.2" r="1.3" />
+      <circle cx="12.8" cy="12.8" r="1.3" />
+      <path d="M6.4 6.4 4 4M9.6 6.4 11.6 4.4M9.6 9.6l2 2" opacity="0.7" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>
