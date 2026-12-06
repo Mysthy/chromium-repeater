@@ -4,6 +4,8 @@ import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
 import type { CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabState, IntruderAttackStatus,
   IntruderResult, RepeaterRunStatus, RepeaterTarget } from './model';
 import type { WebSocketMode } from './websocket';
+import type { WsFrameKind } from '../core/wsrepeater/frame';
+import type { WsRepeaterSession } from './wsrepeater';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -20,6 +22,7 @@ export type PortMessage =
   | { type: 'exchanges-removed'; ids: string[] }
   | { type: 'cleared' }
   | { type: 'websocket-changed' }
+  | { type: 'wsrepeater-changed' }
   | { type: 'capture-state'; tabs: TabCaptureState[] }
   | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus }
   | { type: 'intruder-progress'; attackId: string; status: IntruderAttackStatus;
@@ -66,6 +69,10 @@ export interface RequestMap {
   'intercept/forward-all': Route<{ tabId: number }>;
   /** Response pauses only: read the paused response body on demand and return the full editable raw response. */
   'intercept/response-body': Route<{ tabId: number; id: string }, { raw: string }>;
+  'wsrepeater/open': Route<{ url: string }, { sessionId: string }>;
+  'wsrepeater/send': Route<{ sessionId: string; kind: WsFrameKind; data: string }>;
+  'wsrepeater/close': Route<{ sessionId: string }>;
+  'wsrepeater/state': Route<Empty, { sessions: WsRepeaterSession[] }>;
   'settings/changed': Route<Empty>;
 }
 export type RuntimeRequest = {
@@ -144,6 +151,12 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
     case 'intercept/forward':
     case 'intercept/drop': return validTab(x.tabId) && typeof x.id === 'string' && !!x.id
       && (x.type !== 'intercept/forward' || x.raw === undefined || typeof x.raw === 'string');
+    case 'wsrepeater/open': return typeof x.url === 'string' && !!x.url;
+    case 'wsrepeater/send':
+      return typeof x.sessionId === 'string' && !!x.sessionId
+        && (x.kind === 'text' || x.kind === 'binary') && typeof x.data === 'string';
+    case 'wsrepeater/close': return typeof x.sessionId === 'string' && !!x.sessionId;
+    case 'wsrepeater/state': return true;
     default: return false;
   }
 }

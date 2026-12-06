@@ -1,0 +1,94 @@
+.wsrep {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 12px;
+  padding: 16px;
+  overflow: hidden;
+}
+.wsrep-title { font-weight: 600; font-size: 15px; }
+.wsrep-sub { margin: 2px 0 0; font-size: 12px; }
+.wsrep-connect { display: flex; gap: 8px; }
+.wsrep-url { flex: 1; }
+.wsrep-error { color: var(--danger-text); font-size: 12px; margin: 0; }
+
+.wsrep-body {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.wsrep-sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.wsrep-session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 10px;
+  cursor: pointer;
+  color: inherit;
+}
+.wsrep-session.is-active { background: var(--accent-bg); }
+.wsrep-session-url { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.wsrep-session-status { font-size: 11px; }
+
+.wsrep-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--border-strong); }
+.wsrep-connecting { background: var(--accent); }
+.wsrep-open { background: var(--ok); }
+.wsrep-closed { background: var(--border-strong); }
+.wsrep-failed { background: var(--danger); }
+
+.wsrep-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.wsrep-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.wsrep-detail-url { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
+.wsrep-log {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wsrep-frame { display: flex; align-items: baseline; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
+.wsrep-sent { background: var(--accent-bg); }
+.wsrep-received { background: var(--bg-2); }
+.wsrep-arrow { font-size: 10px; }
+.wsrep-badge { font-size: 10px; text-transform: uppercase; opacity: 0.7; }
+.wsrep-frame-text { flex: 1; white-space: pre-wrap; word-break: break-all; }
+.wsrep-frame-size { font-size: 11px; }
+
+.wsrep-compose { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.wsrep-kind { display: flex; gap: 6px; }
+.wsrep-draft { width: 100%; resize: vertical; }
+
+.wsrep-empty, .wsrep-placeholder { padding: 12px; font-size: 12px; }
