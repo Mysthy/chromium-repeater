@@ -915,6 +915,38 @@
   min-width: 160px;
 }
 
+.jwt-key-block {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.jwt-key-field {
+  flex: 1;
+  min-width: 220px;
+}
+
+.jwt-key-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+.jwt-attacks-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+
 .jwt-preview {
   background: var(--bg-0);
   border: 1px solid var(--border);
