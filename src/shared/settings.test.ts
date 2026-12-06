@@ -25,7 +25,7 @@ test('documented defaults', () => {
     scope: undefined, bodyMimeAllowlist: undefined, bodiesOnlyInScope: true, maxBodyBytes: 5 * MiB, bodyBudgetBytes: 64 * MiB,
     maxConcurrentBodyReads: 2, maxExchanges: 50000, maxBodyStoreBytes: 512 * MiB, metadataRetentionDays: 30,
     cdpMaxResourceBufferSize: 10 * MiB, cdpMaxTotalBufferSize: 100 * MiB, searchMaxBytesPerBody: MiB, searchMaxTotalBytes: 64 * MiB,
-    redactExportsByDefault: true, matchReplaceRules: [], collaborator: { serverUrl: '', baseDomain: '' },
+    redactExportsByDefault: true, matchReplaceRules: [], collaborator: { serverUrl: '', baseDomain: '' }, rawTransportEnabled: false,
   });
 });
 test('collaborator config validates URL and base domain defensively', () => {

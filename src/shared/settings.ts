@@ -25,6 +25,12 @@ export interface Settings {
   redactExportsByDefault: boolean;
   /** Optional Collaborator / OOB config (§9). Empty fields ⇒ disabled; a real feature needs an external server. */
   collaborator: CollaboratorConfig;
+  /**
+   * EXPERIMENTAL (§11): enable the raw-transport bridge to a native-messaging host. OFF by default. Raw transport
+   * requires a separate native host binary installed outside the Web Store; with the flag on but no host present,
+   * the bridge still degrades cleanly to a "not installed" status. See src/background/rawtransport/bridge.ts.
+   */
+  rawTransportEnabled: boolean;
 }
 const MiB = 1024 * 1024;
 export const SETTINGS_STORAGE_KEY = 'settings';
@@ -52,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = deepFreeze({
   searchMaxTotalBytes: 64 * MiB,
   redactExportsByDefault: true,
   collaborator: { serverUrl: '', baseDomain: '' },
+  rawTransportEnabled: false,
 });
 
 type NumericKey = 'maxBodyBytes' | 'bodyBudgetBytes' | 'maxConcurrentBodyReads' | 'maxExchanges'
@@ -150,7 +157,7 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
   if (p.language === 'auto' || p.language === 'en' || p.language === 'ru') {
     settings.language = p.language;
   }
-  for (const key of ['bodiesOnlyInScope', 'redactExportsByDefault'] as const) {
+  for (const key of ['bodiesOnlyInScope', 'redactExportsByDefault', 'rawTransportEnabled'] as const) {
     if (typeof p[key] === 'boolean') settings[key] = p[key];
   }
   for (const key of Object.keys(SETTINGS_BOUNDS) as NumericKey[]) {

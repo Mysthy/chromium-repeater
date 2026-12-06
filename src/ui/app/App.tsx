@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
-import { BrandMark, CollaboratorIcon, ComparerIcon, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon, WsRepeaterIcon } from '../components/Icons';
+import { BrandMark, CollaboratorIcon, ComparerIcon, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RawTransportIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon, WsRepeaterIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
 import { InterceptPanel } from '../intercept/InterceptPanel';
@@ -22,8 +22,9 @@ const IssuesView = lazy(() => import('../scanner/IssuesView').then(module => ({ 
 const SequencerPanel = lazy(() => import('../sequencer/SequencerPanel').then(module => ({ default: module.SequencerPanel })));
 const WsRepeaterPanel = lazy(() => import('../wsrepeater/WsRepeaterPanel').then(module => ({ default: module.WsRepeaterPanel })));
 const CollaboratorPanel = lazy(() => import('../collaborator/CollaboratorPanel').then(module => ({ default: module.CollaboratorPanel })));
+const RawTransportPanel = lazy(() => import('../rawtransport/RawTransportPanel').then(module => ({ default: module.RawTransportPanel })));
 
-type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'sequencer' | 'intercept' | 'scanner' | 'decoder' | 'comparer' | 'wsrepeater' | 'collaborator' | 'settings';
+type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'sequencer' | 'intercept' | 'scanner' | 'decoder' | 'comparer' | 'wsrepeater' | 'collaborator' | 'rawtransport' | 'settings';
 
 interface StorageStatus {
   supported: boolean;
@@ -133,6 +134,7 @@ function AppShell({
                 ['comparer', t('app.nav.comparer'), ComparerIcon],
                 ['wsrepeater', t('app.nav.wsrepeater'), WsRepeaterIcon],
                 ['collaborator', t('app.nav.collaborator'), CollaboratorIcon],
+                ['rawtransport', t('app.nav.rawtransport'), RawTransportIcon],
                 ['settings', t('app.nav.settings'), SettingsIcon],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -262,6 +264,13 @@ function AppShell({
           <div className="view-slot is-visible">
             <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
               <CollaboratorPanel />
+            </Suspense>
+          </div>
+        )}
+        {view === 'rawtransport' && (
+          <div className="view-slot is-visible view-scroll">
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <RawTransportPanel />
             </Suspense>
           </div>
         )}

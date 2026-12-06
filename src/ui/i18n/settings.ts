@@ -33,6 +33,10 @@ export const SETTINGS_EN = {
   'settings.searchExport.perBody': 'Search max bytes per body (MiB) — {size}',
   'settings.searchExport.total': 'Search max total bytes (MiB) — {size}',
   'settings.searchExport.redactDefault': 'Redact secrets in HAR/JSON exports by default',
+  'settings.experimental.title': 'Experimental',
+  'settings.rawtransport.enable': 'Enable raw transport (§11) — requires a native host (not installed)',
+  'settings.rawtransport.hint':
+    'Scaffold only. Raw-socket transport is impossible from the extension sandbox; it needs a separate native-messaging host binary installed outside the Web Store. With no host installed the bridge reports "not installed". See tools/native-host.',
   'scope.include.title': 'Include Rules',
   'scope.include.hint':
     'Host globs (e.g. *.example.com matches subdomains only; * matches any host). If no include rules are enabled, everything is in scope.',
@@ -101,6 +105,10 @@ export const SETTINGS_RU: Record<keyof typeof SETTINGS_EN, string> = {
   'settings.searchExport.perBody': 'Макс. байт поиска на тело (МиБ) — {size}',
   'settings.searchExport.total': 'Макс. общий объём поиска (МиБ) — {size}',
   'settings.searchExport.redactDefault': 'Маскировать секреты при экспорте HAR/JSON по умолчанию',
+  'settings.experimental.title': 'Экспериментальное',
+  'settings.rawtransport.enable': 'Включить сырой транспорт (§11) — нужен нативный хост (не установлен)',
+  'settings.rawtransport.hint':
+    'Только каркас. Транспорт через сырые сокеты невозможен из песочницы расширения; нужен отдельный бинарный хост нативных сообщений вне Web Store. Без установленного хоста мост сообщает «не установлен». См. tools/native-host.',
   'scope.include.title': 'Правила включения (Include)',
   'scope.include.hint':
     'Маски хостов (напр., *.example.com совпадает только с поддоменами; * — любой хост). Если включённых правил нет, в область попадает всё.',

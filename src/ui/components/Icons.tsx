@@ -153,6 +153,17 @@ export function CollaboratorIcon() {
   );
 }
 
+export function RawTransportIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 8h11" />
+      <path d="M2.5 8l2-2M2.5 8l2 2" />
+      <path d="M13.5 8l-2-2M13.5 8l-2 2" />
+      <path d="M6.5 4.5v7M9.5 4.5v7" opacity="0.5" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>
