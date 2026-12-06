@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import type { LanguageSetting } from '../../shared/settings';
 import { COMMON_EN, COMMON_RU } from './common';
+import { COMPARER_EN, COMPARER_RU } from './comparer';
 import { DECODER_EN, DECODER_RU } from './decoder';
 import { HISTORY_EN } from './history.en';
 import { HISTORY_RU } from './history.ru';
@@ -29,6 +30,7 @@ export const MESSAGES = {
     ...INTERCEPT_EN,
     ...JWT_EN,
     ...DECODER_EN,
+    ...COMPARER_EN,
     ...TARGET_EN,
     ...SCANNER_EN,
     ...SEQUENCER_EN,
@@ -42,6 +44,7 @@ export const MESSAGES = {
     ...INTERCEPT_RU,
     ...JWT_RU,
     ...DECODER_RU,
+    ...COMPARER_RU,
     ...TARGET_RU,
     ...SCANNER_RU,
     ...SEQUENCER_RU,

@@ -122,6 +122,16 @@ export function DecoderIcon() {
   );
 }
 
+export function ComparerIcon() {
+  return (
+    <IconFrame>
+      <rect x="2.3" y="3.5" width="5.1" height="9" rx="1" />
+      <rect x="8.6" y="3.5" width="5.1" height="9" rx="1" />
+      <path d="M4 6.2h1.7M4 8h1.7M10.3 8h1.7M10.3 9.8h1.7" opacity="0.6" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>

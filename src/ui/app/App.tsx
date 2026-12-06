@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
-import { BrandMark, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon } from '../components/Icons';
+import { BrandMark, ComparerIcon, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
 import { InterceptPanel } from '../intercept/InterceptPanel';
@@ -16,11 +16,12 @@ import { onOpenRepeaterTab } from './events';
 const RepeaterPanel = lazy(() => import('../repeater/RepeaterPanel').then(module => ({ default: module.RepeaterPanel })));
 const SettingsView = lazy(() => import('../settings/SettingsView').then(module => ({ default: module.SettingsView })));
 const DecoderPanel = lazy(() => import('../decoder/DecoderPanel').then(module => ({ default: module.DecoderPanel })));
+const ComparerPanel = lazy(() => import('../comparer/ComparerPanel').then(m => ({ default: m.ComparerPanel })));
 const SiteMapView = lazy(() => import('../target/SiteMapView').then(module => ({ default: module.SiteMapView })));
 const IssuesView = lazy(() => import('../scanner/IssuesView').then(module => ({ default: module.IssuesView })));
 const SequencerPanel = lazy(() => import('../sequencer/SequencerPanel').then(module => ({ default: module.SequencerPanel })));
 
-type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'sequencer' | 'intercept' | 'scanner' | 'decoder' | 'settings';
+type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'sequencer' | 'intercept' | 'scanner' | 'decoder' | 'comparer' | 'settings';
 
 interface StorageStatus {
   supported: boolean;
@@ -127,6 +128,7 @@ function AppShell({
                 ['intercept', t('app.nav.intercept'), InterceptIcon],
                 ['scanner', t('app.nav.scanner'), ScannerIcon],
                 ['decoder', t('app.nav.decoder'), DecoderIcon],
+                ['comparer', t('app.nav.comparer'), ComparerIcon],
                 ['settings', t('app.nav.settings'), SettingsIcon],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -235,6 +237,13 @@ function AppShell({
           <div className="view-slot is-visible">
             <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
               <DecoderPanel />
+            </Suspense>
+          </div>
+        )}
+        {view === 'comparer' && (
+          <div className="view-slot is-visible">
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <ComparerPanel />
             </Suspense>
           </div>
         )}
