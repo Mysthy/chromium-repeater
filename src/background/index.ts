@@ -19,6 +19,7 @@ import { recoverPendingRuns } from './repeater/store';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
 import { WsRepeaterService } from './wsrepeater/service';
+import { RawTransportBridge } from './rawtransport/bridge';
 
 export { onBootHooks } from './recovery';
 export type { BootContext, BootHook } from './recovery';
@@ -35,6 +36,8 @@ export interface BackgroundContext {
   intruder: IntruderService;
   intercept: InterceptService;
   wsrepeater: WsRepeaterService;
+  /** §11 raw-transport bridge to a native host (offline scaffold; degrades cleanly when no host is installed). */
+  rawtransport: RawTransportBridge;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
   /** Runtime message handlers. */
@@ -93,6 +96,7 @@ export function startBackground(): BackgroundContext {
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
   const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
   const wsrepeater = new WsRepeaterService({ getSettings: () => settings.get(), broadcast });
+  const rawtransport = new RawTransportBridge({ getSettings: () => settings.get() });
   if (!onBootHooks.includes(recoverIntruder)) onBootHooks.push(recoverIntruder);
 
   const handlers: RequestHandlers = {
@@ -200,6 +204,12 @@ export function startBackground(): BackgroundContext {
     async 'wsrepeater/state'() {
       return { ok: true, sessions: wsrepeater.snapshot() };
     },
+    async 'rawtransport/capability'() {
+      return { ok: true, capability: await rawtransport.capability() };
+    },
+    async 'rawtransport/send'(request) {
+      return { ok: true, result: await rawtransport.send(request) };
+    },
   };
 
   // ---- listeners: all registered synchronously ---------------------------
@@ -271,6 +281,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, rawtransport, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }

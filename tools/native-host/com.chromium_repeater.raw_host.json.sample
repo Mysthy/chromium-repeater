@@ -1,0 +1,9 @@
+{
+  "name": "com.chromium_repeater.raw_host",
+  "description": "Chromium Repeater raw-transport reference host (DEVELOPER SCAFFOLD — echoes a stub, performs no real transport)",
+  "path": "/ABSOLUTE/PATH/TO/host.mjs",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_YOUR_UNPACKED_EXTENSION_ID/"
+  ]
+}

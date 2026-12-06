@@ -18,6 +18,7 @@ import { SCANNER_EN, SCANNER_RU } from './scanner';
 import { SEQUENCER_EN, SEQUENCER_RU } from './sequencer';
 import { TARGET_EN, TARGET_RU } from './target';
 import { WSREPEATER_EN, WSREPEATER_RU } from './wsrepeater';
+import { RAWTRANSPORT_EN, RAWTRANSPORT_RU } from './rawtransport';
 
 export type { Locale } from './locale';
 
@@ -36,6 +37,7 @@ export const MESSAGES = {
     ...SCANNER_EN,
     ...SEQUENCER_EN,
     ...WSREPEATER_EN,
+    ...RAWTRANSPORT_EN,
   },
   ru: {
     ...COMMON_RU,
@@ -51,6 +53,7 @@ export const MESSAGES = {
     ...SCANNER_RU,
     ...SEQUENCER_RU,
     ...WSREPEATER_RU,
+    ...RAWTRANSPORT_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

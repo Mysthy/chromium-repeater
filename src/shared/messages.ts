@@ -6,6 +6,8 @@ import type { CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabSt
 import type { WebSocketMode } from './websocket';
 import type { WsFrameKind } from '../core/wsrepeater/frame';
 import type { WsRepeaterSession } from './wsrepeater';
+import { isBase64, isValidPort as isValidRawPort, isValidRawHost } from '../core/rawtransport/protocol';
+import type { RawCapability, RawSendOutcome } from './rawtransport';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -73,7 +75,22 @@ export interface RequestMap {
   'wsrepeater/send': Route<{ sessionId: string; kind: WsFrameKind; data: string }>;
   'wsrepeater/close': Route<{ sessionId: string }>;
   'wsrepeater/state': Route<Empty, { sessions: WsRepeaterSession[] }>;
+  /** §11 raw transport (offline scaffold): probe whether a native host is reachable. */
+  'rawtransport/capability': Route<Empty, { capability: RawCapability }>;
+  /** §11 raw transport (offline scaffold): attempt a send; `result` carries the honest outcome/unavailable status. */
+  'rawtransport/send': Route<RawSendRequestPayload, { result: RawSendOutcome }>;
   'settings/changed': Route<Empty>;
+}
+
+/** The UI's raw-transport send request. Request/response byte payloads travel as base64. */
+export interface RawSendRequestPayload {
+  host: string;
+  port: number;
+  tls: boolean;
+  rawBase64: string;
+  timeoutMs?: number;
+  http2?: boolean;
+  singlePacket?: boolean;
 }
 export type RuntimeRequest = {
   [K in keyof RequestMap]: { type: K } & RequestMap[K]['request']
@@ -156,7 +173,14 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
       return typeof x.sessionId === 'string' && !!x.sessionId
         && (x.kind === 'text' || x.kind === 'binary') && typeof x.data === 'string';
     case 'wsrepeater/close': return typeof x.sessionId === 'string' && !!x.sessionId;
-    case 'wsrepeater/state': return true;
+    case 'wsrepeater/state':
+    case 'rawtransport/capability': return true;
+    case 'rawtransport/send':
+      return isValidRawHost(x.host) && isValidRawPort(x.port) && typeof x.tls === 'boolean'
+        && isBase64(x.rawBase64) && !!x.rawBase64
+        && (x.timeoutMs === undefined || (typeof x.timeoutMs === 'number' && Number.isFinite(x.timeoutMs) && x.timeoutMs > 0))
+        && (x.http2 === undefined || typeof x.http2 === 'boolean')
+        && (x.singlePacket === undefined || typeof x.singlePacket === 'boolean');
     default: return false;
   }
 }

@@ -23,6 +23,7 @@ const ALL_SETTINGS_KEYS: readonly (keyof Settings)[] = [
   'searchMaxBytesPerBody',
   'searchMaxTotalBytes',
   'redactExportsByDefault',
+  'rawTransportEnabled',
 ];
 
 export interface SettingsViewProps {
@@ -451,6 +452,24 @@ export function SettingsView(props: SettingsViewProps) {
             <span>{t('settings.searchExport.redactDefault')}</span>
           </label>
         </div>
+      </section>
+
+      <section className="settings-card">
+        <h3>{t('settings.experimental.title')}</h3>
+        <div className="settings-grid">
+          <label className="settings-field settings-field-check">
+            <input
+              type="checkbox"
+              checked={draft.rawTransportEnabled}
+              onChange={e => {
+                setDraft(prev => ({ ...prev, rawTransportEnabled: e.target.checked }));
+                markDirty('rawTransportEnabled');
+              }}
+            />
+            <span>{t('settings.rawtransport.enable')}</span>
+          </label>
+        </div>
+        <p className="muted settings-hint">{t('settings.rawtransport.hint')}</p>
       </section>
     </form>
   );
