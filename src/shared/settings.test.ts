@@ -25,8 +25,17 @@ test('documented defaults', () => {
     scope: undefined, bodyMimeAllowlist: undefined, bodiesOnlyInScope: true, maxBodyBytes: 5 * MiB, bodyBudgetBytes: 64 * MiB,
     maxConcurrentBodyReads: 2, maxExchanges: 50000, maxBodyStoreBytes: 512 * MiB, metadataRetentionDays: 30,
     cdpMaxResourceBufferSize: 10 * MiB, cdpMaxTotalBufferSize: 100 * MiB, searchMaxBytesPerBody: MiB, searchMaxTotalBytes: 64 * MiB,
-    redactExportsByDefault: true, matchReplaceRules: [],
+    redactExportsByDefault: true, matchReplaceRules: [], collaborator: { serverUrl: '', baseDomain: '' },
   });
+});
+test('collaborator config validates URL and base domain defensively', () => {
+  assert.deepEqual(mergeSettings({ collaborator: { serverUrl: '', baseDomain: '' } }).collaborator, { serverUrl: '', baseDomain: '' });
+  const ok = mergeSettings({ collaborator: { serverUrl: 'https://oob.example.com/', baseDomain: '.OOB.Example.com.' } }).collaborator;
+  assert.deepEqual(ok, { serverUrl: 'https://oob.example.com', baseDomain: 'oob.example.com' });
+  // javascript: and bare hosts are rejected; non-dotted / malformed domains are dropped.
+  const bad = mergeSettings({ collaborator: { serverUrl: 'javascript:alert(1)', baseDomain: 'not a domain' } } as never).collaborator;
+  assert.deepEqual(bad, { serverUrl: '', baseDomain: '' });
+  assert.deepEqual(mergeSettings({ collaborator: 'x' } as never).collaborator, { serverUrl: '', baseDomain: '' });
 });
 test('language setting accepts auto/en/ru and falls back to auto for invalid values', () => {
   assert.equal(mergeSettings({ language: 'ru' }).language, 'ru');

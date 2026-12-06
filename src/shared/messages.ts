@@ -6,6 +6,7 @@ import type { CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabSt
 import type { WebSocketMode } from './websocket';
 import type { WsFrameKind } from '../core/wsrepeater/frame';
 import type { WsRepeaterSession } from './wsrepeater';
+import type { CollaboratorPayloadView, CollaboratorState, OobInteraction } from './collaborator';
 
 export const HISTORY_PORT = 'history';
 export interface TabCaptureState {
@@ -23,6 +24,7 @@ export type PortMessage =
   | { type: 'cleared' }
   | { type: 'websocket-changed' }
   | { type: 'wsrepeater-changed' }
+  | { type: 'collaborator-changed' }
   | { type: 'capture-state'; tabs: TabCaptureState[] }
   | { type: 'repeater-run'; runId: string; tabId: string; status: RepeaterRunStatus }
   | { type: 'intruder-progress'; attackId: string; status: IntruderAttackStatus;
@@ -73,6 +75,9 @@ export interface RequestMap {
   'wsrepeater/send': Route<{ sessionId: string; kind: WsFrameKind; data: string }>;
   'wsrepeater/close': Route<{ sessionId: string }>;
   'wsrepeater/state': Route<Empty, { sessions: WsRepeaterSession[] }>;
+  'collaborator/generate': Route<{ context?: string }, { payload: CollaboratorPayloadView }>;
+  'collaborator/poll': Route<Empty, { interactions: OobInteraction[] }>;
+  'collaborator/state': Route<Empty, { state: CollaboratorState }>;
   'settings/changed': Route<Empty>;
 }
 export type RuntimeRequest = {
@@ -157,6 +162,9 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
         && (x.kind === 'text' || x.kind === 'binary') && typeof x.data === 'string';
     case 'wsrepeater/close': return typeof x.sessionId === 'string' && !!x.sessionId;
     case 'wsrepeater/state': return true;
+    case 'collaborator/generate': return x.context === undefined || typeof x.context === 'string';
+    case 'collaborator/poll':
+    case 'collaborator/state': return true;
     default: return false;
   }
 }

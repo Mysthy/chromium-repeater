@@ -23,6 +23,7 @@ const ALL_SETTINGS_KEYS: readonly (keyof Settings)[] = [
   'searchMaxBytesPerBody',
   'searchMaxTotalBytes',
   'redactExportsByDefault',
+  'collaborator',
 ];
 
 export interface SettingsViewProps {
@@ -449,6 +450,43 @@ export function SettingsView(props: SettingsViewProps) {
               }}
             />
             <span>{t('settings.searchExport.redactDefault')}</span>
+          </label>
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <h3>{t('settings.collab.title')}</h3>
+        <p className="muted settings-hint">{t('settings.collab.hint')}</p>
+        <div className="settings-grid">
+          <label className="settings-field">
+            <span>{t('settings.collab.serverUrl')}</span>
+            <input
+              type="text"
+              inputMode="url"
+              className="input mono"
+              placeholder={t('settings.collab.serverUrlPlaceholder')}
+              value={draft.collaborator.serverUrl ?? ''}
+              onChange={e => {
+                const serverUrl = e.target.value;
+                setDraft(prev => ({ ...prev, collaborator: { ...prev.collaborator, serverUrl } }));
+                markDirty('collaborator');
+              }}
+            />
+          </label>
+
+          <label className="settings-field">
+            <span>{t('settings.collab.baseDomain')}</span>
+            <input
+              type="text"
+              className="input mono"
+              placeholder={t('settings.collab.baseDomainPlaceholder')}
+              value={draft.collaborator.baseDomain ?? ''}
+              onChange={e => {
+                const baseDomain = e.target.value;
+                setDraft(prev => ({ ...prev, collaborator: { ...prev.collaborator, baseDomain } }));
+                markDirty('collaborator');
+              }}
+            />
           </label>
         </div>
       </section>

@@ -19,6 +19,7 @@ import { recoverPendingRuns } from './repeater/store';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
 import { WsRepeaterService } from './wsrepeater/service';
+import { CollaboratorService } from './collaborator/service';
 
 export { onBootHooks } from './recovery';
 export type { BootContext, BootHook } from './recovery';
@@ -35,6 +36,7 @@ export interface BackgroundContext {
   intruder: IntruderService;
   intercept: InterceptService;
   wsrepeater: WsRepeaterService;
+  collaborator: CollaboratorService;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
   /** Runtime message handlers. */
@@ -93,6 +95,8 @@ export function startBackground(): BackgroundContext {
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
   const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
   const wsrepeater = new WsRepeaterService({ getSettings: () => settings.get(), broadcast });
+  // Offline Collaborator scaffold: ships the never-configured offline provider (no external interaction server).
+  const collaborator = new CollaboratorService({ getSettings: () => settings.get(), broadcast });
   if (!onBootHooks.includes(recoverIntruder)) onBootHooks.push(recoverIntruder);
 
   const handlers: RequestHandlers = {
@@ -200,6 +204,15 @@ export function startBackground(): BackgroundContext {
     async 'wsrepeater/state'() {
       return { ok: true, sessions: wsrepeater.snapshot() };
     },
+    async 'collaborator/generate'(request) {
+      return { ok: true, payload: collaborator.generate(request.context) };
+    },
+    async 'collaborator/poll'() {
+      return { ok: true, interactions: await collaborator.poll() };
+    },
+    async 'collaborator/state'() {
+      return { ok: true, state: collaborator.state() };
+    },
   };
 
   // ---- listeners: all registered synchronously ---------------------------
@@ -271,6 +284,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, collaborator, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }

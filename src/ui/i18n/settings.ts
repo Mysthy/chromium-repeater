@@ -57,6 +57,13 @@ export const SETTINGS_EN = {
   'scope.tester.label': 'Test URL against scope:',
   'scope.tester.inScope': 'In scope',
   'scope.tester.outOfScope': 'Out of scope',
+  'settings.collab.title': 'Collaborator / OOB',
+  'settings.collab.hint':
+    'Optional out-of-band interaction settings. Detecting real DNS/HTTP/SMTP hits requires an external interaction server; leave blank to keep the feature disabled (offline).',
+  'settings.collab.serverUrl': 'Interaction server URL (http/https)',
+  'settings.collab.serverUrlPlaceholder': 'https://oob.example.com',
+  'settings.collab.baseDomain': 'Payload base domain',
+  'settings.collab.baseDomainPlaceholder': 'oob.example.com',
 } as const;
 
 export const SETTINGS_RU: Record<keyof typeof SETTINGS_EN, string> = {
@@ -118,4 +125,11 @@ export const SETTINGS_RU: Record<keyof typeof SETTINGS_EN, string> = {
   'scope.tester.label': 'Проверить URL по области:',
   'scope.tester.inScope': 'В области',
   'scope.tester.outOfScope': 'Вне области',
+  'settings.collab.title': 'Collaborator / OOB',
+  'settings.collab.hint':
+    'Необязательные настройки внеполосных взаимодействий. Для обнаружения реальных обращений по DNS/HTTP/SMTP нужен внешний сервер взаимодействий; оставьте поля пустыми, чтобы функция оставалась выключенной (офлайн).',
+  'settings.collab.serverUrl': 'URL сервера взаимодействий (http/https)',
+  'settings.collab.serverUrlPlaceholder': 'https://oob.example.com',
+  'settings.collab.baseDomain': 'Базовый домен нагрузок',
+  'settings.collab.baseDomainPlaceholder': 'oob.example.com',
 };
