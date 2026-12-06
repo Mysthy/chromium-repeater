@@ -15,6 +15,7 @@ export const INTRUDER_EN = {
   'intruder.type.pitchfork': 'Pitchfork (parallel sets)',
   'intruder.type.cluster-bomb': 'Cluster bomb (all combinations)',
   'intruder.throttle': 'Delay between requests (ms)',
+  'intruder.concurrency': 'Concurrent requests',
   'intruder.start': 'Start attack',
   'intruder.estimate': '{count} requests',
   'intruder.capped': '(capped)',

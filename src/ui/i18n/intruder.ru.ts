@@ -17,6 +17,7 @@ export const INTRUDER_RU: Record<keyof typeof INTRUDER_EN, string> = {
   'intruder.type.pitchfork': 'Вилы (параллельные наборы)',
   'intruder.type.cluster-bomb': 'Кассета (все сочетания)',
   'intruder.throttle': 'Задержка между запросами (мс)',
+  'intruder.concurrency': 'Параллельных запросов',
   'intruder.start': 'Запустить атаку',
   'intruder.estimate': 'запросов: {count}',
   'intruder.capped': '(ограничено)',

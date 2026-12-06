@@ -196,7 +196,7 @@ test('a connection steps aside (blocking) so an upgrade is never stuck, and the 
 
 const attackRow = (over: Partial<IntruderAttack> = {}): IntruderAttack => ({
   id: 'atk', createdAt: 1, title: 'T', type: 'sniper', target: { scheme: 'https', host: 'host.test' },
-  markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, total: 2, capped: false,
+  markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, concurrency: 1, total: 2, capped: false,
   status: 'running', done: 0, sent: 0, skipped: 0, errors: 0, ...over,
 });
 const resultRow = (attackId: string, index: number): IntruderResult =>

@@ -164,8 +164,14 @@ export interface IntruderAttack {
   sets: PayloadSetConfig[];
   grepMatch: GrepMatchRule[];
   grepExtract: GrepExtractRule[];
-  /** Milliseconds to wait between sends (throttle). */
+  /** Milliseconds to wait between sends (throttle). With concurrency > 1 this is the minimum interval between launches. */
   throttleMs: number;
+  /**
+   * How many requests may be in flight at once (worker-pool size). Clamped to a safe range when the attack starts;
+   * a missing value on an older persisted row is treated as 1 (sequential). This is N concurrent fetches, not a
+   * Burp resource pool with socket control (the browser has none).
+   */
+  concurrency: number;
   /** Total requests the attack produces (attackSize); `capped` marks that the true size was larger. */
   total: number;
   capped: boolean;

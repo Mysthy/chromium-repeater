@@ -41,7 +41,13 @@ export interface IntruderState {
   grepMatch: UiGrepMatch[];
   grepExtract: UiGrepExtract[];
   throttleMs: string;
+  concurrency: string;
 }
+
+/** Worker-pool bounds mirrored from the service worker so the input can hint them (the SW clamps authoritatively). */
+export const MIN_CONCURRENCY = 1;
+export const MAX_CONCURRENCY = 20;
+export const DEFAULT_CONCURRENCY = 5;
 
 export const MARKER_CHAR = MARKER;
 export const DEFAULT_RAW = 'GET /?q=test HTTP/1.1\r\nHost: example.com\r\n\r\n';
@@ -59,7 +65,7 @@ export function blankSet(): UiPayloadSet {
 export function initialState(raw = DEFAULT_RAW, target: RepeaterTarget = { scheme: 'https', host: 'example.com' }): IntruderState {
   return {
     title: 'Intruder attack', markedRaw: raw, target, type: 'sniper',
-    sets: [blankSet()], grepMatch: [], grepExtract: [], throttleMs: '0',
+    sets: [blankSet()], grepMatch: [], grepExtract: [], throttleMs: '0', concurrency: String(DEFAULT_CONCURRENCY),
   };
 }
 
@@ -154,6 +160,7 @@ export function buildStartRequest(state: IntruderState): StartIntruderRequest {
     grepMatch: toGrepMatch(state.grepMatch),
     grepExtract: toGrepExtract(state.grepExtract),
     throttleMs: Math.max(0, Math.floor(Number(state.throttleMs) || 0)),
+    concurrency: Math.min(MAX_CONCURRENCY, Math.max(MIN_CONCURRENCY, Math.floor(Number(state.concurrency) || DEFAULT_CONCURRENCY))),
   };
 }
 

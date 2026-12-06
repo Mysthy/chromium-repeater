@@ -1,8 +1,13 @@
 /**
  * Intruder engine (M10). Expands one marked request into many and sends them through the Repeater BrowserTransport
- * ONE AT A TIME with a throttle. It owns no network code: every send goes through RepeaterService.planSendRequest +
- * runPlan, so each request obeys the same lint / plan / DNR / host-permission rules a single Repeater send does.
- * A blocked request is recorded, never silently dropped. Sends are never auto-retried.
+ * with a bounded worker pool: `concurrency` workers pull from one shared `generate()` iterator, so up to K sends are
+ * in flight at once. It owns no network code: every send goes through RepeaterService.planSendRequest + runPlan, so
+ * each request obeys the same lint / plan / DNR / host-permission rules a single Repeater send does. A blocked
+ * request is recorded, never silently dropped. Sends are never auto-retried.
+ *
+ * Honest limitation: this is N concurrent `fetch`es, NOT a Burp resource pool with socket/connection control — the
+ * browser gives an extension no handle on sockets. It is enough to send faster; it is not enough for race conditions
+ * that need packet-level timing (see §11, single-packet).
  */
 import { attackSize } from '../../core/intruder/attack';
 import { toPlan } from '../../core/intruder/config';
@@ -25,6 +30,17 @@ export const INTRUDER_PREVIEW_CAP = 64 * 1024;
 const KEEPALIVE_MS = 20_000;
 /** Persist the attack row (counters) at most every this many results; live counts ride on progress messages meanwhile. */
 const PERSIST_EVERY = 25;
+/** Worker-pool bounds: a safe range for the number of concurrent sends, and the default a new attack uses. */
+export const MIN_CONCURRENCY = 1;
+export const MAX_CONCURRENCY = 20;
+export const DEFAULT_CONCURRENCY = 5;
+
+/** Clamp a requested concurrency into [MIN, MAX]; a missing / non-finite value falls back to `fallback`. */
+function clampConcurrency(value: unknown, fallback: number): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(MAX_CONCURRENCY, Math.max(MIN_CONCURRENCY, n));
+}
 
 export interface IntruderServiceDeps {
   repeater: RepeaterService;
@@ -37,7 +53,13 @@ interface Controller {
   marked: MarkedRequest;
   stopped: boolean;
   paused: boolean;
-  resume: (() => void) | null;
+  /** Resolvers for workers parked while paused; waking drains them all (there may be up to `concurrency` of them). */
+  waiters: Array<() => void>;
+}
+
+/** Wakes every parked worker (on resume or stop); each re-checks the controller state when it continues. */
+function wake(controller: Controller): void {
+  for (const resolve of controller.waiters.splice(0)) resolve();
 }
 
 const describeError = (error: unknown): string =>
@@ -81,6 +103,7 @@ export class IntruderService {
       grepMatch: Array.isArray(req.grepMatch) ? req.grepMatch : [],
       grepExtract: Array.isArray(req.grepExtract) ? req.grepExtract : [],
       throttleMs: Math.max(0, Math.floor(req.throttleMs) || 0),
+      concurrency: clampConcurrency(req.concurrency, DEFAULT_CONCURRENCY),
       total: size.count,
       capped: size.capped,
       status: 'running',
@@ -93,7 +116,7 @@ export class IntruderService {
     await addAttack(attack);
     this.broadcastProgress(attack);
 
-    const controller: Controller = { attack, marked, stopped: false, paused: false, resume: null };
+    const controller: Controller = { attack, marked, stopped: false, paused: false, waiters: [] };
     this.controllers.set(attack.id, controller);
     const work: Promise<void> = this.run(controller)
       .catch(error => console.error('intruder: attack loop failed', error))
@@ -122,8 +145,7 @@ export class IntruderService {
     if (c && !c.stopped && c.paused) {
       c.paused = false;
       c.attack.status = 'running';
-      c.resume?.();
-      c.resume = null;
+      wake(c);
       void putAttack(c.attack).catch(err => console.error('intruder: persisting resume failed', err));
       this.broadcastProgress(c.attack);
     }
@@ -134,8 +156,7 @@ export class IntruderService {
     if (c) {
       c.stopped = true;
       c.paused = false;
-      c.resume?.();
-      c.resume = null;
+      wake(c);
     }
   }
 
@@ -150,28 +171,52 @@ export class IntruderService {
     for (const attack of changed) this.broadcastProgress(attack);
   }
 
+  /**
+   * Runs the attack through a bounded worker pool. `concurrency` workers share one `generate()` iterator; because the
+   * iterator is pulled synchronously (no await across a `.next()`), every request is dispatched exactly once and in
+   * order of pull. `throttleMs` now spaces out DISPATCHES, not completions: it is the minimum interval between two
+   * launches (the instant just before the fetch), not between a completion and the next launch — so with K workers
+   * the launch rate is capped at 1 per throttleMs regardless of how long each send takes. Skipped items are not
+   * throttled (nothing is launched for them), matching the sequential engine.
+   */
   private async run(controller: Controller): Promise<void> {
     const { attack, marked } = controller;
     const skipToken = '\u0000intruder-skip\u0000' + crypto.randomUUID();
     try {
-      for (const item of generate({ marked, type: attack.type, sets: attack.sets }, skipToken)) {
-        if (controller.stopped) break;
-        if (controller.paused) {
-          await new Promise<void>(res => { controller.resume = res; });
-          if (controller.stopped) break;
+      const iter = generate({ marked, type: attack.type, sets: attack.sets }, skipToken)[Symbol.iterator]();
+      // Missing / <= 1 (older rows, or an explicit sequential request) runs one at a time, as the engine used to.
+      const workers = clampConcurrency(attack.concurrency, MIN_CONCURRENCY);
+      // Earliest wall-clock time the next launch may start; reserved synchronously so each worker gets its own slot.
+      let nextDispatchAt = 0;
+      const throttleGate = async (): Promise<void> => {
+        if (attack.throttleMs <= 0 || controller.stopped) return;
+        const now = Date.now();
+        const at = Math.max(now, nextDispatchAt);
+        nextDispatchAt = at + attack.throttleMs; // reserve before any await, so concurrent launches queue in order
+        const delay = at - now;
+        if (delay > 0) await new Promise<void>(res => setTimeout(res, delay));
+      };
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          if (controller.stopped) return;
+          if (controller.paused) {
+            await new Promise<void>(res => controller.waiters.push(res));
+            continue; // re-check stopped / paused after waking
+          }
+          const next = iter.next(); // synchronous pull: safe to share across workers
+          if (next.done) return;
+          const item = next.value;
+          if (item.skip) {
+            await this.record(controller, this.skippedResult(attack, item.index, item.payloads));
+            continue;
+          }
+          await throttleGate();
+          if (controller.stopped) return; // a stop during the throttle wait launches nothing more
+          const result = await this.sendOne(attack, item.index, item.payloads, renderRaw(marked, item.processed));
+          await this.record(controller, result);
         }
-        const result = item.skip
-          ? this.skippedResult(attack, item.index, item.payloads)
-          : await this.sendOne(attack, item.index, item.payloads, renderRaw(marked, item.processed));
-        this.tally(attack, result.status);
-        await putResult(result);
-        this.deps.broadcast({ type: 'intruder-result', attackId: attack.id, result });
-        if (attack.done % PERSIST_EVERY === 0) await putAttack(attack);
-        this.broadcastProgress(attack);
-        if (!item.skip && attack.throttleMs > 0 && !controller.stopped) {
-          await new Promise<void>(res => setTimeout(res, attack.throttleMs));
-        }
-      }
+      };
+      await Promise.all(Array.from({ length: workers }, () => worker()));
       attack.status = controller.stopped ? 'stopped' : 'completed';
     } catch (error) {
       attack.status = 'failed';
@@ -181,6 +226,16 @@ export class IntruderService {
       await putAttack(attack).catch(err => console.error('intruder: storing terminal attack state failed', err));
       this.broadcastProgress(attack);
     }
+  }
+
+  /** Tally one result, persist it (keyed by index), announce it, and periodically checkpoint the attack counters. */
+  private async record(controller: Controller, result: IntruderResult): Promise<void> {
+    const { attack } = controller;
+    this.tally(attack, result.status);
+    await putResult(result);
+    this.deps.broadcast({ type: 'intruder-result', attackId: attack.id, result });
+    if (attack.done % PERSIST_EVERY === 0) await putAttack(attack);
+    this.broadcastProgress(attack);
   }
 
   private skippedResult(attack: IntruderAttack, index: number, payloads: string[]): IntruderResult {

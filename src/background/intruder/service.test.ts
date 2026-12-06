@@ -31,8 +31,15 @@ const S = '§'; // section sign
 const start = (over: Partial<StartIntruderRequest> = {}): StartIntruderRequest => ({
   title: 'T', target: { scheme: 'https', host: 'host.test' }, markedRaw: `GET /?q=${S}x${S} HTTP/1.1\r\nHost: host.test\r\n\r\n`,
   type: 'sniper', sets: [{ spec: { kind: 'list', items: ['a', 'b', 'c'] }, rules: [] }],
-  grepMatch: [], grepExtract: [], throttleMs: 0, ...over,
+  grepMatch: [], grepExtract: [], throttleMs: 0, concurrency: 1, ...over,
 });
+/** A runPlan mock that parks every send on a promise and hands back the resolvers to release them one by one. */
+const manualRunPlan = (): Array<() => void> => {
+  const resolvers: Array<() => void> = [];
+  runPlan.mockImplementation(() => new Promise(res => { resolvers.push(() => res(completed())); }));
+  return resolvers;
+};
+const list = (items: string[]) => ([{ spec: { kind: 'list' as const, items }, rules: [] }]);
 const results = (attackId: string) => listIntruderResults(attackId);
 
 beforeEach(async () => {
@@ -137,11 +144,74 @@ describe('IntruderService', () => {
       .rejects.toThrow(/limit/);
   });
 
+  it('keeps up to `concurrency` sends in flight and no more', async () => {
+    const resolvers = manualRunPlan();
+    const id = await service.start(start({ concurrency: 3, sets: list(['a', 'b', 'c', 'd', 'e', 'f']) }));
+    // Three workers saturate: exactly three sends launch and wait, the other three items stay queued.
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalledTimes(3));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    // Let everything finish: resolving the parked sends frees the workers, which pull and send the rest.
+    runPlan.mockImplementation(() => Promise.resolve(completed()));
+    resolvers.splice(0).forEach(release => release());
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(6);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('completed');
+    expect(attack.sent).toBe(6);
+    const rows = await results(id);
+    expect(rows.map(r => r.payloads[0])).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('pause parks dispatch and resume drains the rest, under concurrency', async () => {
+    const resolvers = manualRunPlan();
+    const id = await service.start(start({ concurrency: 3, sets: list(['a', 'b', 'c', 'd', 'e', 'f']) }));
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalledTimes(3));
+    service.pause(id);
+    // Freeing the three in-flight sends: the workers record their results, then park instead of launching more.
+    runPlan.mockImplementation(() => Promise.resolve(completed()));
+    resolvers.splice(0).forEach(release => release());
+    await vi.waitFor(async () => expect((await getIntruderAttack(id) as IntruderAttack).status).toBe('paused'));
+    await Promise.resolve();
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    service.resume(id);
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(6);
+    expect((await getIntruderAttack(id) as IntruderAttack).status).toBe('completed');
+  });
+
+  it('stop cancels promptly under concurrency and launches no more sends', async () => {
+    const resolvers = manualRunPlan();
+    const id = await service.start(start({ concurrency: 3, sets: list(['a', 'b', 'c', 'd', 'e', 'f']) }));
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalledTimes(3));
+    service.stop(id);
+    runPlan.mockImplementation(() => Promise.resolve(completed()));
+    resolvers.splice(0).forEach(release => release());
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('stopped');
+    expect(attack.done).toBe(3);
+  });
+
+  it('defaults a missing concurrency to 5 and clamps it to a safe range', async () => {
+    const id1 = await service.start(start({ concurrency: undefined as unknown as number }));
+    await service.idle();
+    expect((await getIntruderAttack(id1) as IntruderAttack).concurrency).toBe(5);
+    const id2 = await service.start(start({ concurrency: 999 }));
+    await service.idle();
+    expect((await getIntruderAttack(id2) as IntruderAttack).concurrency).toBe(20);
+    const id3 = await service.start(start({ concurrency: 0 }));
+    await service.idle();
+    expect((await getIntruderAttack(id3) as IntruderAttack).concurrency).toBe(1);
+  });
+
   it('recovery marks a left-over running attack as stopped', async () => {
     const db = await openDb();
     const attack: IntruderAttack = {
       id: 'left', createdAt: 1, title: 'T', type: 'sniper', target: { scheme: 'https', host: 'host.test' },
-      markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, total: 1, capped: false,
+      markedRaw: 'x', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, concurrency: 1, total: 1, capped: false,
       status: 'running', done: 0, sent: 0, skipped: 0, errors: 0,
     };
     await db.add('intruderAttacks', attack);

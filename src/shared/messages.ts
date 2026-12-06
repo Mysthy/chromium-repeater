@@ -43,6 +43,8 @@ export interface StartIntruderRequest {
   grepMatch: GrepMatchRule[];
   grepExtract: GrepExtractRule[];
   throttleMs: number;
+  /** Requested worker-pool size; the SW clamps it to a safe range. */
+  concurrency: number;
 }
 
 export interface RequestMap {
@@ -106,7 +108,8 @@ function isStartIntruder(a: unknown): a is StartIntruderRequest {
     && typeof a.type === 'string' && ATTACK_TYPES.has(a.type as AttackType)
     && Array.isArray(a.sets)
     && Array.isArray(a.grepMatch) && Array.isArray(a.grepExtract)
-    && typeof a.throttleMs === 'number' && Number.isFinite(a.throttleMs) && a.throttleMs >= 0;
+    && typeof a.throttleMs === 'number' && Number.isFinite(a.throttleMs) && a.throttleMs >= 0
+    && typeof a.concurrency === 'number' && Number.isFinite(a.concurrency) && a.concurrency >= 1;
 }
 
 export function isRuntimeRequest(x: unknown): x is RuntimeRequest {

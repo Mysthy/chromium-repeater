@@ -10,7 +10,7 @@ import { PayloadSetEditor } from './PayloadSetEditor';
 import { ResultsTable } from './ResultsTable';
 import {
   autoMark, blankSet, buildStartRequest, clearMarks, estimateSize, initialState, markersValid, markSelection,
-  neededSets, positionCount, type IntruderState,
+  MAX_CONCURRENCY, MIN_CONCURRENCY, neededSets, positionCount, type IntruderState,
 } from './model';
 import { intruderControl, useIntruder } from './useIntruder';
 
@@ -116,6 +116,11 @@ export function IntruderPanel() {
 
         <label className="intruder-field-wide">{t('intruder.throttle')}
           <input className="input mono input-xs" value={state.throttleMs} onChange={e => patch({ throttleMs: e.target.value })} />
+        </label>
+
+        <label className="intruder-field-wide">{t('intruder.concurrency')}
+          <input className="input mono input-xs" type="number" min={MIN_CONCURRENCY} max={MAX_CONCURRENCY} step={1}
+            value={state.concurrency} onChange={e => patch({ concurrency: e.target.value })} />
         </label>
 
         <div className="intruder-start-row">
