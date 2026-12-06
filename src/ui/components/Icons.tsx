@@ -132,6 +132,15 @@ export function ComparerIcon() {
   );
 }
 
+export function WsRepeaterIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 8h3l1.2-3 1.6 6 1.2-3h3" />
+      <path d="M2.2 4.2c1.4-1.4 3.6-1.4 5 0M11.8 11.8c-1.4 1.4-3.6 1.4-5 0" opacity="0.5" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>

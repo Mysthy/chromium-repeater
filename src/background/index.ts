@@ -18,6 +18,7 @@ import { RepeaterService } from './repeater/service';
 import { recoverPendingRuns } from './repeater/store';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
+import { WsRepeaterService } from './wsrepeater/service';
 
 export { onBootHooks } from './recovery';
 export type { BootContext, BootHook } from './recovery';
@@ -33,6 +34,7 @@ export interface BackgroundContext {
   manager: CaptureManager;
   intruder: IntruderService;
   intercept: InterceptService;
+  wsrepeater: WsRepeaterService;
   /** Resolves (never rejects) when settings are loaded, capture state recovered and boot hooks ran. */
   init: Promise<void>;
   /** Runtime message handlers. */
@@ -90,6 +92,7 @@ export function startBackground(): BackgroundContext {
   const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
   const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
+  const wsrepeater = new WsRepeaterService({ getSettings: () => settings.get(), broadcast });
   if (!onBootHooks.includes(recoverIntruder)) onBootHooks.push(recoverIntruder);
 
   const handlers: RequestHandlers = {
@@ -175,6 +178,28 @@ export function startBackground(): BackgroundContext {
     async 'intercept/response-body'(request) {
       return { ok: true, raw: await intercept!.responseBody(request.tabId, request.id) };
     },
+    async 'wsrepeater/open'(request) {
+      try {
+        return { ok: true, ...wsrepeater.open(request.url) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'wsrepeater/send'(request) {
+      try {
+        wsrepeater.send(request.sessionId, request.kind, request.data);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'wsrepeater/close'(request) {
+      wsrepeater.close(request.sessionId);
+      return { ok: true };
+    },
+    async 'wsrepeater/state'() {
+      return { ok: true, sessions: wsrepeater.snapshot() };
+    },
   };
 
   // ---- listeners: all registered synchronously ---------------------------
@@ -246,6 +271,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, intercept: intercept!, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }
