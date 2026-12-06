@@ -81,6 +81,16 @@ export function InterceptIcon() {
   );
 }
 
+export function TargetIcon() {
+  return (
+    <IconFrame>
+      <circle cx="8" cy="8" r="5.5" />
+      <circle cx="8" cy="8" r="2.4" />
+      <path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15" />
+    </IconFrame>
+  );
+}
+
 export function DecoderIcon() {
   return (
     <IconFrame>

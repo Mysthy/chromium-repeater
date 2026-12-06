@@ -177,6 +177,21 @@ export function deleteIntruderAttack(attackId: string): Promise<void> {
   });
 }
 
+/** Every exchange summary, newest first, up to `cap`, in one transaction — the input to the Target site map. */
+export function listAllExchangeSummaries(cap = 50_000): Promise<ExchangeSummary[]> {
+  return withDb(async db => {
+    const out: ExchangeSummary[] = [];
+    const tx = db.transaction('exchanges');
+    let cursor = await tx.store.index('by-startedAt').openCursor(null, 'prev');
+    while (cursor && out.length < cap) {
+      out.push(toSummary(cursor.value));
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+    return out;
+  });
+}
+
 export const listRecordings = () => withDb(db => db.getAll('recordings'));
 export const listWebSocketConnections = () => withDb(db => db.getAllFromIndex('wsConnections', 'by-activity'));
 export const getWebSocketFrame = (id: string, sequence: number) => withDb(db => db.get('wsFrames', [id, sequence]));

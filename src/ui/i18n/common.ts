@@ -1,6 +1,7 @@
 export const COMMON_EN = {
   'app.nav.aria': 'Main views',
   'app.nav.history': 'History',
+  'app.nav.target': 'Target',
   'app.nav.repeater': 'Repeater',
   'app.nav.intruder': 'Intruder',
   'app.nav.intercept': 'Intercept',
@@ -73,6 +74,7 @@ export const COMMON_EN = {
 export const COMMON_RU: Record<keyof typeof COMMON_EN, string> = {
   'app.nav.aria': 'Основные разделы',
   'app.nav.history': 'История',
+  'app.nav.target': 'Цель',
   'app.nav.repeater': 'Повторитель',
   'app.nav.intruder': 'Интрудер',
   'app.nav.intercept': 'Перехват',
