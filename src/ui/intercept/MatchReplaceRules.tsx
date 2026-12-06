@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MatchReplacePart, MatchReplacePhase, MatchReplaceRule } from '../../core/intercept/rules';
+import { buildBundle, mergeMatchReplace, parseBundle, serializeBundle } from '../../core/rules/bundle';
 import { useI18n, type MessageKey } from '../i18n';
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
 
@@ -23,6 +24,7 @@ export function MatchReplaceRules() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const dirtyRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void loadSettings().then(s => { if (!dirtyRef.current) setRules(s.matchReplaceRules); });
@@ -35,6 +37,29 @@ export function MatchReplaceRules() {
     mutate(rules.map(r => (r.id === id ? { ...r, ...fields } : r)));
   const add = () => mutate([...rules, { id: newId(), enabled: true, phase: 'request', part: 'url', match: '', replace: '' }]);
   const remove = (id: string) => mutate(rules.filter(r => r.id !== id));
+
+  // §12 — portable user-rules bundle: export the shown rules to a JSON file and import rules back (appended,
+  // with ids de-duplicated by the core). Imported rules land unsaved, so the user still reviews and saves them.
+  const exportRules = () => {
+    const text = serializeBundle(buildBundle(rules, Date.now()));
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'chromium-repeater-rules.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatus({ kind: 'ok', text: t('intercept.mr.exported', { count: rules.length }) });
+  };
+  const importRules = async (file: File) => {
+    try {
+      const parsed = parseBundle(await file.text());
+      if (!parsed.ok) { setStatus({ kind: 'error', text: t('intercept.mr.importError', { error: parsed.error }) }); return; }
+      mutate(mergeMatchReplace(rules, parsed.bundle.matchReplace, 'append'));
+      setStatus({ kind: 'ok', text: t('intercept.mr.imported', { count: parsed.bundle.matchReplace.length }) });
+    } catch (e) {
+      setStatus({ kind: 'error', text: t('intercept.mr.importError', { error: e instanceof Error ? e.message : String(e) }) });
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -55,7 +80,16 @@ export function MatchReplaceRules() {
         <h2 className="intercept-head">{t('intercept.mr.title')}</h2>
         <div className="mr-head-actions">
           <button type="button" className="btn btn-xs" onClick={add}>{t('intercept.mr.add')}</button>
+          <button type="button" className="btn btn-xs" onClick={() => fileRef.current?.click()}>{t('intercept.mr.import')}</button>
+          <button type="button" className="btn btn-xs" onClick={exportRules} disabled={rules.length === 0}>{t('intercept.mr.export')}</button>
           <button type="button" className="btn btn-xs btn-primary" onClick={() => void save()} disabled={saving}>{t('intercept.mr.save')}</button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={e => { const f = e.target.files?.[0]; if (f) void importRules(f); e.target.value = ''; }}
+          />
         </div>
       </div>
       <p className="intercept-note">{t('intercept.mr.hint')}</p>
