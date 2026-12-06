@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
+import type { WebSocketMode } from '../../shared/websocket';
 import { useI18n } from '../i18n';
 import { sendMessage } from '../lib/runtime';
 
@@ -29,6 +30,8 @@ export function LiveCaptureControl({ captureTabs = [], onCaptureStateChange }: L
   const [tabs, setTabs] = useState<BrowserTabItem[]>([]);
   const [selectedTabId, setSelectedTabId] = useState<number | ''>('');
   const [busy, setBusy] = useState(false);
+  const [webSocketMode, setWebSocketMode] = useState<WebSocketMode | ''>('');
+  const [error, setError] = useState<string | null>(null);
 
   const refreshTabs = useCallback(async () => {
     if (typeof chrome === 'undefined' || !chrome.tabs?.query) return;
@@ -78,12 +81,17 @@ export function LiveCaptureControl({ captureTabs = [], onCaptureStateChange }: L
   const toggleCapture = async () => {
     if (typeof selectedTabId !== 'number' || busy) return;
     setBusy(true);
+    setError(null);
     try {
+      let result;
       if (isCapturing) {
-        await sendMessage('capture/stop', { tabId: selectedTabId });
+        result = await sendMessage('capture/stop', { tabId: selectedTabId });
       } else {
-        await sendMessage('capture/start', { tabId: selectedTabId, mode: 'cdp' });
+        result = await sendMessage('capture/start', {
+          tabId: selectedTabId, mode: 'cdp', ...(webSocketMode ? { webSocketMode } : {}),
+        });
       }
+      if (!result.ok) setError(result.error);
       const stateRes = await sendMessage('capture/state');
       if (stateRes.ok) onCaptureStateChange?.(stateRes.tabs);
     } finally {
@@ -98,7 +106,10 @@ export function LiveCaptureControl({ captureTabs = [], onCaptureStateChange }: L
         aria-label={t('history.capture.selectTab')}
         value={selectedTabId}
         disabled={tabs.length === 0 || busy}
-        onChange={e => setSelectedTabId(e.target.value ? Number(e.target.value) : '')}
+        onChange={e => {
+          setSelectedTabId(e.target.value ? Number(e.target.value) : '');
+          setWebSocketMode('');
+        }}
       >
         {tabs.length === 0 ? (
           <option value="">{t('history.capture.noTabs')}</option>
@@ -110,6 +121,13 @@ export function LiveCaptureControl({ captureTabs = [], onCaptureStateChange }: L
           ))
         )}
       </select>
+      <select className="input" aria-label={t('ws.mode')} disabled={isCapturing || busy || selectedTabId === ''}
+        value={isCapturing ? selectedState?.webSocketMode ?? '' : webSocketMode}
+        onChange={e => setWebSocketMode(e.target.value as WebSocketMode | '')}>
+        <option value="">{t('ws.mode.off')}</option>
+        <option value="metadata">{t('ws.mode.metadata')}</option>
+        <option value="payload">{t('ws.mode.payload')}</option>
+      </select>
       <button
         type="button"
         className={`btn btn-sm ${isCapturing ? 'btn-danger' : 'btn-primary'}`}
@@ -118,6 +136,7 @@ export function LiveCaptureControl({ captureTabs = [], onCaptureStateChange }: L
       >
         {isCapturing ? t('history.capture.stop') : t('history.capture.start')}
       </button>
+      {error && <span className="error-text" role="alert">{error}</span>}
     </div>
   );
 }

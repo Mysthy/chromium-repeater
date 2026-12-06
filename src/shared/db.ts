@@ -1,9 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
 import { toSummary, type BodyRecord, type Exchange, type ExchangeSummary, type IntruderAttack,
   type IntruderResult, type Recording, type RepeaterRun, type RepeaterTab } from './model';
+import type { WebSocketConnection, WebSocketFrameRecord } from './websocket';
 
 export const DB_NAME = 'chromium-repeater';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 export interface RepeaterDB extends DBSchema {
   exchanges: { key: string; value: Exchange; indexes: {
     'by-startedAt': number; 'by-host': string; 'by-recording': string; 'by-tab': number; 'by-lastAccessed': number;
@@ -15,6 +16,8 @@ export interface RepeaterDB extends DBSchema {
   intruderAttacks: { key: string; value: IntruderAttack; indexes: { 'by-createdAt': number; 'by-status': string } };
   intruderResults: { key: string; value: IntruderResult; indexes: { 'by-attack': string } };
   meta: { key: string; value: { key: string; value: unknown } };
+  wsConnections: { key: string; value: WebSocketConnection; indexes: { 'by-recording': string; 'by-activity': number } };
+  wsFrames: { key: [string, number]; value: WebSocketFrameRecord; indexes: { 'by-time': number; 'by-payload': number } };
 }
 
 export type Database = IDBPDatabase<RepeaterDB>;
@@ -53,6 +56,17 @@ export const MIGRATIONS: readonly Migration[] = [{
     attacks.createIndex('by-status', 'status');
     // Result ids embed a zero-padded index (intruderResultId) so a by-attack cursor yields rows in send order.
     db.createObjectStore('intruderResults', { keyPath: 'id' }).createIndex('by-attack', 'attackId');
+  },
+}, {
+  version: 3,
+  apply(db) {
+    // WebSocket journal (history-vnext). Added alongside existing stores; keeps HTTP + Repeater + Intruder data.
+    const connections = db.createObjectStore('wsConnections', { keyPath: 'id' });
+    connections.createIndex('by-recording', 'recordingId');
+    connections.createIndex('by-activity', 'lastActivityAt');
+    const frames = db.createObjectStore('wsFrames', { keyPath: ['connectionId', 'sequence'] });
+    frames.createIndex('by-time', 'at');
+    frames.createIndex('by-payload', 'payloadAt');
   },
 }];
 
@@ -164,6 +178,31 @@ export function deleteIntruderAttack(attackId: string): Promise<void> {
 }
 
 export const listRecordings = () => withDb(db => db.getAll('recordings'));
+export const listWebSocketConnections = () => withDb(db => db.getAllFromIndex('wsConnections', 'by-activity'));
+export const getWebSocketFrame = (id: string, sequence: number) => withDb(db => db.get('wsFrames', [id, sequence]));
+
+export function webSocketFrameRange(id: string, before: number = Number.MAX_SAFE_INTEGER) {
+  return IDBKeyRange.bound([id, 0], [id, before], false, true);
+}
+
+export function listWebSocketFrames(id: string, before?: number, limit = 100) {
+  return withDb(async db => {
+    const tx = db.transaction('wsFrames');
+    const range = webSocketFrameRange(id, before);
+    const total = tx.store.count(webSocketFrameRange(id));
+    const frames: Omit<WebSocketFrameRecord, 'payload' | 'payloadAt'>[] = [];
+    let cursor = await tx.store.openCursor(range, 'prev');
+    while (cursor && frames.length <= limit) {
+      const { payload: _payload, payloadAt: _indexed, ...metadata } = cursor.value;
+      frames.push(metadata);
+      if (frames.length > limit) break;
+      cursor = await cursor.continue();
+    }
+    const result = { frames: frames.slice(0, limit), hasMore: frames.length > limit, total: await total };
+    await tx.done;
+    return result;
+  });
+}
 export const listRepeaterTabs = () => withDb(db => db.getAllFromIndex('repeaterTabs', 'by-order'));
 export const listRunsForTab = (tabId: string) => withDb(db => db.getAllFromIndex('repeaterRuns', 'by-tab', tabId));
 export const putRepeaterTab = (tab: RepeaterTab) => withDb(db => db.put('repeaterTabs', tab));

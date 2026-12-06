@@ -5,10 +5,12 @@
 import { base64Decode, utf8Encode } from '../../core/bytes';
 import type { BodyRecord, ExchangeFlag } from '../../shared/model';
 import type { Settings } from '../../shared/settings';
+import type { WebSocketMode } from '../../shared/websocket';
 import { BASE64_OVERHEAD, BodyBudget } from './body-budget';
 import { CdpCorrelator } from './cdp-correlator';
 import type { CollectorRegistry } from './collector-registry';
 import type { BodyReadResult, CaptureSink, CorrelatorAction } from './types';
+import { WebSocketCapture, type WriteWebSocket } from './websocket-capture';
 
 const CDP_VERSION = '1.3';
 const BUDGET_TIMEOUT_MS = 30_000;
@@ -30,6 +32,7 @@ export interface CdpSourceDeps {
   budget: () => BodyBudget;
   getSettings: () => Settings;
   sink: CaptureSink;
+  writeSocket: WriteWebSocket;
   now?: () => number;
   /** Called when the debugger detached on its own (user cancel, tab closed, devtools...). */
   onDetached: (tabId: number, reason: string) => void;
@@ -43,6 +46,7 @@ interface TabSession {
   tabId: number;
   recordingId: string;
   correlator: CdpCorrelator;
+  sockets?: WebSocketCapture;
   children: Set<string>;
   lastSweepAt: number;
   /** Intercept is arming this tab: Fetch.enable is (re)applied to the main target and every child. */
@@ -74,13 +78,14 @@ export class CdpSource {
     for (const session of this.sessions.values()) session.correlator.updateSettings(settings);
   }
 
-  async start(tabId: number, opts: { recordingId: string; flags?: ExchangeFlag[] }): Promise<void> {
+  async start(tabId: number, opts: { recordingId: string; flags?: ExchangeFlag[]; webSocketMode?: WebSocketMode }): Promise<void> {
     if (this.sessions.has(tabId) || this.starting.has(tabId)) throw new Error('Already capturing this tab');
     const settings = this.deps.getSettings();
     const session: TabSession = {
       tabId, recordingId: opts.recordingId, children: new Set(), lastSweepAt: this.now(), fetch: false,
       correlator: new CdpCorrelator({ recordingId: opts.recordingId, tabId, settings, now: this.now,
         ...(opts.flags ? { baseFlags: opts.flags } : {}) }),
+      ...(opts.webSocketMode ? { sockets: new WebSocketCapture(opts.recordingId, tabId, opts.webSocketMode, this.deps.writeSocket) } : {}),
     };
     this.sessions.set(tabId, session);
     const attaching = this.attach(tabId, settings);
@@ -89,7 +94,10 @@ export class CdpSource {
     try {
       await attaching;
     } catch (error) {
-      if (this.sessions.get(tabId) === session) this.sessions.delete(tabId);
+      if (this.sessions.get(tabId) === session) {
+        this.sessions.delete(tabId);
+        session.sockets?.endAll('interrupted', this.now());
+      }
       throw error;
     } finally {
       if (this.starting.get(tabId) === settled) this.starting.delete(tabId);
@@ -116,12 +124,13 @@ export class CdpSource {
   }
 
   /** User/extension initiated stop. Never triggers onDetached. Waits for an attach that is still in flight. */
-  async stop(tabId: number): Promise<void> {
+  async stop(tabId: number, socketStatus: 'stopped' | 'tab-closed' = 'stopped'): Promise<void> {
     const pending = this.starting.get(tabId);
     if (pending) await pending;
     const session = this.sessions.get(tabId);
     if (!session) return;
     this.sessions.delete(tabId);
+    session.sockets?.endAll(socketStatus, this.now());
     this.finish(session);
     try { await chrome.debugger.detach({ tabId }); } catch { /* already detached */ }
   }
@@ -132,8 +141,13 @@ export class CdpSource {
     const session = this.sessions.get(tabId);
     if (!session) return;
     this.sessions.delete(tabId);
+    session.sockets?.endAll(reason === 'target_closed' ? 'tab-closed' : 'interrupted', this.now());
     this.finish(session);
     this.deps.onDetached(tabId, reason);
+  }
+
+  clearWebSockets(): void {
+    for (const session of this.sessions.values()) session.sockets?.clear();
   }
 
   /** The session is over: unfinished rows become incomplete and its ownership claims are released. */
@@ -157,6 +171,7 @@ export class CdpSource {
       const id = (params as any)?.sessionId;
       if (typeof id === 'string') {
         session.children.delete(id);
+        session.sockets?.endChild(id, this.now());
         // The child is gone: nothing more will be said about its requests, so finalize them now.
         this.run(session, session.correlator.closeSession(id));
         this.releaseClaims(session);
@@ -169,6 +184,13 @@ export class CdpSource {
       return;
     }
     if (!method.startsWith('Network.')) return;
+    if (method.startsWith('Network.webSocket')) {
+      if (session.sockets && (source.sessionId === undefined || session.children.has(source.sessionId))) {
+        session.sockets.handle(source.sessionId, method, (params ?? {}) as Record<string, unknown>, this.now(), this.deps.getSettings());
+        this.deps.onActivity?.(tabId);
+      }
+      return;
+    }
     const p = (params ?? {}) as any;
     const requestId = p.requestId;
     if (typeof requestId !== 'string') return;

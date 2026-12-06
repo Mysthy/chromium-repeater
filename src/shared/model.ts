@@ -19,6 +19,13 @@ export interface BodyInfo {
 export type ExchangeFlag = 'ambiguous-collector' | 'redirect' | 'not-modified' | 'from-cache'
   | 'from-service-worker' | 'incomplete' | 'failed' | 'popup' | 'child-target';
 type HeaderSource = 'cdp-extra' | 'cdp' | 'webRequest';
+export interface CaptureContext {
+  frameId?: string | number;
+  initiatorOrigin?: string;
+  initiatorType?: string;
+  cache?: 'disk' | 'prefetch' | 'service-worker' | 'browser';
+  startedClock?: 'browser' | 'observer';
+}
 export interface Exchange {
   id: string;
   kind: 'exchange' | 'capture-gap';
@@ -45,6 +52,7 @@ export interface Exchange {
   mimeType?: string;
   resourceType?: string;
   remoteAddress?: string;
+  context?: CaptureContext;
   requestBody: BodyInfo;
   responseBody: BodyInfo;
   error?: string;
@@ -60,7 +68,12 @@ export const webRequestExchangeId = (recordingId: string, requestId: string) => 
 export const gapExchangeId = (recordingId: string, from: number) => ['gap', recordingId, from].join(':');
 
 export interface ExchangeSummary extends Pick<Exchange,
-  'id' | 'kind' | 'startedAt' | 'method' | 'url' | 'host' | 'status' | 'mimeType' | 'source' | 'tabId' | 'flags' | 'inScope' | 'error'> {
+  'id' | 'kind' | 'startedAt' | 'endedAt' | 'method' | 'url' | 'host' | 'status' | 'mimeType' | 'source' | 'tabId' | 'flags' | 'inScope' | 'error'> {
+  recordingId?: string;
+  sessionId?: string;
+  requestId?: string;
+  redirectHop?: number;
+  startedClock?: CaptureContext['startedClock'];
   responseSize?: number;
   responseBodyState: BodyState;
   wireStatus?: number;
@@ -69,7 +82,11 @@ export interface ExchangeSummary extends Pick<Exchange,
 export function toSummary(e: Exchange): ExchangeSummary {
   const { id, kind, startedAt, method, url, host, status, mimeType, source, tabId, flags, inScope, error } = e;
   const summary: ExchangeSummary = { id, kind, startedAt, method, url, host, status, mimeType, source, tabId, flags, inScope, error,
+    recordingId: e.recordingId, requestId: e.requestId, redirectHop: e.redirectHop,
     responseSize: e.responseBody.size, responseBodyState: e.responseBody.state };
+  if (e.endedAt !== undefined) summary.endedAt = e.endedAt;
+  if (e.sessionId !== undefined) summary.sessionId = e.sessionId;
+  if (e.context?.startedClock !== undefined) summary.startedClock = e.context.startedClock;
   if (e.wireStatus !== undefined) summary.wireStatus = e.wireStatus;
   if (e.gap !== undefined) summary.gap = e.gap;
   return summary;
