@@ -66,7 +66,7 @@ const startAttack = {
   type: 'intruder/start',
   attack: {
     title: 'T', target: { scheme: 'https', host: 'host.test' }, markedRaw: 'GET / HTTP/1.1\r\n\r\n',
-    type: 'sniper', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0,
+    type: 'sniper', sets: [], grepMatch: [], grepExtract: [], throttleMs: 0, concurrency: 5,
   },
 };
 test('intruder/start validates the attack shape', () => {
@@ -78,6 +78,7 @@ test('intruder/start validates the attack shape', () => {
   for (const value of [{ ...startAttack, attack: null }, { ...startAttack, attack: [] }, bad({ title: 1 }),
     bad({ markedRaw: 1 }), bad({ type: 'other' }), bad({ type: 'SNIPER' }), bad({ sets: 'x' }), bad({ grepMatch: null }),
     bad({ grepExtract: {} }), bad({ throttleMs: -1 }), bad({ throttleMs: NaN }), bad({ throttleMs: '0' }),
+    bad({ concurrency: 0 }), bad({ concurrency: '1' }), bad({ concurrency: NaN }),
     bad({ target: { scheme: 'ftp', host: 'host.test' } }), bad({ target: { scheme: 'https', host: 'bad host' } })]) {
     assert.equal(isRuntimeRequest(value), false, JSON.stringify(value));
   }
