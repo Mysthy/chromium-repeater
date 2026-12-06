@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'vitest';
+import { base64Encode, utf8Decode, utf8Encode } from '../../core/bytes';
+import type { MatchReplaceRule } from '../../core/intercept/rules';
 import type { PortMessage } from '../../shared/messages';
 import { InterceptService, type InterceptCdp } from './service';
 
 interface SentCommand { target: { tabId: number; sessionId?: string }; method: string; params?: Record<string, unknown> }
 
-function harness(opts: { captured?: Set<number> } = {}) {
+function harness(opts: { captured?: Set<number>; rules?: MatchReplaceRule[]; responseBody?: string } = {}) {
   const captured = opts.captured ?? new Set([1]);
+  const matchReplaceRules = opts.rules ?? [];
   const sent: SentCommand[] = [];
   const messages: PortMessage[] = [];
   const fetchCalls: { tabId: number; enabled: boolean }[] = [];
@@ -16,15 +19,28 @@ function harness(opts: { captured?: Set<number> } = {}) {
   };
   const service = new InterceptService({
     cdp,
-    send: async (target, method, params) => { sent.push({ target, method, ...(params ? { params } : {}) }); },
+    send: async (target, method, params) => {
+      sent.push({ target, method, ...(params ? { params } : {}) });
+      if (method === 'Fetch.getResponseBody') {
+        return { body: base64Encode(utf8Encode(opts.responseBody ?? 'original-body')), base64Encoded: true };
+      }
+      return undefined;
+    },
     broadcast: m => messages.push(m),
+    getSettings: () => ({ matchReplaceRules }),
     now: () => 1000,
   });
   const pause = (id: string, over: Record<string, unknown> = {}) => service.onFetchEvent(1, 'sess', 'Fetch.requestPaused', {
     requestId: id, resourceType: 'XHR',
     request: { method: 'GET', url: 'https://example.com/a', headers: { Accept: '*/*' }, ...over },
   });
-  return { service, sent, messages, fetchCalls, pause };
+  const pauseResponse = (id: string, over: Record<string, unknown> = {}) => service.onFetchEvent(1, 'sess', 'Fetch.requestPaused', {
+    requestId: id, resourceType: 'XHR',
+    request: { method: 'GET', url: 'https://example.com/a', headers: { Accept: '*/*' } },
+    responseStatusCode: 200, responseStatusText: 'OK',
+    responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }], ...over,
+  });
+  return { service, sent, messages, fetchCalls, pause, pauseResponse };
 }
 
 let h: ReturnType<typeof harness>;
@@ -111,4 +127,122 @@ test('closeTab forgets the tab state', async () => {
   h.pause('r1');
   h.service.closeTab(1);
   assert.deepEqual(h.service.state(), { tabs: [], pending: [] });
+});
+
+const flush = () => new Promise(res => setTimeout(res, 0));
+
+// ---- response interception (§1A) ------------------------------------------
+
+test('a paused response while armed is queued with phase response, status and an editable raw head', async () => {
+  await h.service.enable(1);
+  h.pauseResponse('r1');
+  const paused = h.messages.find(m => m.type === 'intercept-paused');
+  assert.ok(paused && paused.type === 'intercept-paused');
+  assert.equal(paused.request.phase, 'response');
+  assert.equal(paused.request.status, 200);
+  assert.equal(paused.request.statusText, 'OK');
+  assert.equal(paused.request.raw, 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n');
+  assert.equal(h.service.state().pending.length, 1);
+  assert.equal(h.sent.length, 0); // still paused, body not fetched yet
+});
+
+test('a paused response while disabled is let through with continueResponse', async () => {
+  h.pauseResponse('r1'); // never enabled
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].method, 'Fetch.continueResponse');
+  assert.deepEqual(h.sent[0].params, { requestId: 'r1' });
+});
+
+test('responseBody reads the paused body and returns the full raw response', async () => {
+  const hb = harness({ responseBody: 'the-body' });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1');
+  const raw = await hb.service.responseBody(1, 'r1');
+  assert.ok(hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
+  assert.ok(raw.endsWith('\r\n\r\nthe-body'), raw);
+});
+
+test('forward of an unedited response continues it with continueResponse', async () => {
+  await h.service.enable(1);
+  h.pauseResponse('r1');
+  await h.service.forward(1, 'r1');
+  assert.deepEqual(h.sent.at(-1), { target: { tabId: 1, sessionId: 'sess' }, method: 'Fetch.continueResponse', params: { requestId: 'r1' } });
+  assert.equal(h.service.state().pending.length, 0);
+  assert.ok(h.messages.some(m => m.type === 'intercept-resolved' && m.action === 'forward'));
+});
+
+test('forward of an edited response fulfills it with the rewritten status, headers and body', async () => {
+  await h.service.enable(1);
+  h.pauseResponse('r1');
+  await h.service.forward(1, 'r1', 'HTTP/1.1 403 Forbidden\r\nX-E: y\r\n\r\nnope');
+  const last = h.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.fulfillRequest');
+  assert.equal(last.params!.responseCode, 403);
+  assert.deepEqual(last.params!.responseHeaders, [{ name: 'X-E', value: 'y' }]);
+  assert.equal(utf8Decode(Buffer.from(last.params!.body as string, 'base64')), 'nope');
+});
+
+test('drop of a paused response fails the request with BlockedByClient', async () => {
+  await h.service.enable(1);
+  h.pauseResponse('r1');
+  await h.service.drop(1, 'r1');
+  const last = h.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.failRequest');
+  assert.equal(last.params!.errorReason, 'BlockedByClient');
+});
+
+// ---- Match & Replace (§1B) ------------------------------------------------
+
+test('a matching request rule rewrites and continues silently without enqueueing', async () => {
+  const hb = harness({ rules: [{ id: 'a', enabled: true, phase: 'request', part: 'url', match: '/a', replace: '/b' }] });
+  await hb.service.enable(1);
+  hb.pause('r1');
+  assert.equal(hb.service.state().pending.length, 0);
+  assert.ok(!hb.messages.some(m => m.type === 'intercept-paused'));
+  const last = hb.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.continueRequest');
+  assert.equal(last.params!.url, 'https://example.com/b');
+});
+
+test('a request rule that does not match leaves the request to a manual pause', async () => {
+  const hb = harness({ rules: [{ id: 'a', enabled: true, phase: 'request', part: 'url', match: '/zzz', replace: '/b' }] });
+  await hb.service.enable(1);
+  hb.pause('r1');
+  assert.equal(hb.service.state().pending.length, 1);
+  assert.ok(hb.messages.some(m => m.type === 'intercept-paused'));
+});
+
+test('a disabled request rule is ignored and the request pauses manually', async () => {
+  const hb = harness({ rules: [{ id: 'a', enabled: false, phase: 'request', part: 'url', match: '/a', replace: '/b' }] });
+  await hb.service.enable(1);
+  hb.pause('r1');
+  assert.equal(hb.service.state().pending.length, 1);
+});
+
+test('a matching response status rule fulfills silently without reading the body', async () => {
+  const hb = harness({ rules: [{ id: 's', enabled: true, phase: 'response', part: 'status', match: '200', replace: '403' }] });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1');
+  await flush();
+  assert.equal(hb.service.state().pending.length, 0);
+  assert.ok(!hb.messages.some(m => m.type === 'intercept-paused'));
+  assert.ok(!hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
+  const last = hb.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.fulfillRequest');
+  assert.equal(last.params!.responseCode, 403);
+});
+
+test('a matching response body rule reads the body, rewrites it and fulfills', async () => {
+  const hb = harness({
+    rules: [{ id: 'b', enabled: true, phase: 'response', part: 'body', match: 'original', replace: 'patched' }],
+    responseBody: 'original-body',
+  });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1');
+  await flush();
+  assert.ok(hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
+  assert.equal(hb.service.state().pending.length, 0);
+  const last = hb.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.fulfillRequest');
+  assert.equal(utf8Decode(Buffer.from(last.params!.body as string, 'base64')), 'patched-body');
 });

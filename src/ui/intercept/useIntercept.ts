@@ -53,4 +53,5 @@ export const interceptControl = {
     sendMessage('intercept/forward', { tabId, id, ...(raw !== undefined ? { raw } : {}) }),
   drop: (tabId: number, id: string) => sendMessage('intercept/drop', { tabId, id }),
   forwardAll: (tabId: number) => sendMessage('intercept/forward-all', { tabId }),
+  responseBody: (tabId: number, id: string) => sendMessage('intercept/response-body', { tabId, id }),
 };

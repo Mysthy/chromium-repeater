@@ -208,9 +208,11 @@ export interface IntruderResult {
 export const intruderResultId = (attackId: string, index: number) =>
   attackId + ':' + String(index).padStart(12, '0');
 
-// ---- Intercept (M11) -------------------------------------------------------
-// A request paused by the CDP Fetch domain, waiting for the user to forward (optionally edited) or drop it.
-// Intercept only runs on tabs captured in debugger (cdp) mode: webRequest capture cannot pause requests in MV3.
+// ---- Intercept (M11 + §1) --------------------------------------------------
+// A request OR response paused by the CDP Fetch domain, waiting for the user to forward (optionally edited) or
+// drop it. Intercept only runs on tabs captured in debugger (cdp) mode: webRequest capture cannot pause in MV3.
+// The `phase` discriminator keeps the UI list uniform: a request pause behaves exactly as before, a response
+// pause carries the status and renders an editable raw HTTP response (body fetched lazily, see service.ts).
 export interface InterceptedRequest {
   /** The CDP Fetch requestId; unique per paused request. */
   id: string;
@@ -218,9 +220,14 @@ export interface InterceptedRequest {
   resourceType?: string;
   method: string;
   url: string;
-  /** Editable raw HTTP/1.1 message rendered from the paused request. */
+  /** Editable raw HTTP/1.1 message rendered from the paused request (phase 'request') or response head (phase 'response'). */
   raw: string;
   pausedAt: number;
+  /** Which stage paused: before the request is sent, or before the response reaches the page. */
+  phase: 'request' | 'response';
+  /** Response pause only: the status code and reason phrase of the paused response. */
+  status?: number;
+  statusText?: string;
 }
 /** Whether intercept is currently arming new requests on a recorded tab. */
 export interface InterceptTabState {

@@ -84,6 +84,7 @@ export function startBackground(): BackgroundContext {
     cdp: manager.cdp,
     send: (target, method, params) => chrome.debugger.sendCommand(target as chrome.debugger.DebuggerSession, method, params),
     broadcast,
+    getSettings: () => settings.get(),
   });
 
   const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
@@ -170,6 +171,9 @@ export function startBackground(): BackgroundContext {
     async 'intercept/forward-all'(request) {
       await intercept!.forwardAll(request.tabId);
       return { ok: true };
+    },
+    async 'intercept/response-body'(request) {
+      return { ok: true, raw: await intercept!.responseBody(request.tabId, request.id) };
     },
   };
 

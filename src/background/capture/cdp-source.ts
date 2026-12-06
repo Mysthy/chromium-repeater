@@ -24,8 +24,12 @@ const SWEEP_EVERY_MS = 30_000;
  * the page that a service worker answers are still seen from the page target.
  */
 const CHILD_TARGET_TYPES = new Set(['page', 'iframe', 'worker']);
-/** Pause every request before it is sent (Request stage). Responses are not intercepted in this version. */
-const FETCH_PARAMS = { patterns: [{ requestStage: 'Request' as const }] };
+/**
+ * Pause both stages: every request before it is sent (Request stage) and every response before it reaches the
+ * page (Response stage). A Fetch.requestPaused event carrying a responseStatusCode/responseErrorReason is a
+ * response pause; the InterceptService tells them apart and resolves each with the matching Fetch command.
+ */
+const FETCH_PARAMS = { patterns: [{ requestStage: 'Request' as const }, { requestStage: 'Response' as const }] };
 
 export interface CdpSourceDeps {
   registry: CollectorRegistry;

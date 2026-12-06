@@ -48,3 +48,14 @@
 
 .intercept-main .repeater-editor { flex: 1; min-height: 0; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; }
+
+/* Match & Replace options (§1B): a compact rules table in the Intercept sidebar. */
+.mr-block { border-top: 1px solid var(--border); padding-top: 10px; }
+.mr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mr-head-actions { display: flex; gap: 6px; }
+.mr-ok { color: var(--text-muted); font-size: 12px; margin: 0; }
+.mr-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mr-table th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 2px 4px; }
+.mr-table td { padding: 2px 4px; vertical-align: middle; }
+.mr-table .input { width: 100%; min-width: 60px; padding: 2px 4px; font-size: 12px; }
+.mr-table td:first-child, .mr-table th:first-child { text-align: center; }

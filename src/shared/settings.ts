@@ -1,4 +1,5 @@
 import { deepFreeze } from '../core/freeze';
+import type { MatchReplacePart, MatchReplacePhase, MatchReplaceRule } from '../core/intercept/rules';
 import { EMPTY_SCOPE, type Scope, type ScopeRule } from '../core/scope';
 
 export type LanguageSetting = 'auto' | 'en' | 'ru';
@@ -8,6 +9,8 @@ export interface Settings {
   scope: Scope;
   bodiesOnlyInScope: boolean;
   bodyMimeAllowlist: string[];
+  /** Match & Replace auto-rules applied silently to intercepted requests/responses (§1B). */
+  matchReplaceRules: MatchReplaceRule[];
   maxBodyBytes: number;
   bodyBudgetBytes: number;
   maxConcurrentBodyReads: number;
@@ -33,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = deepFreeze({
     'application/xml', 'application/*+xml', 'application/x-www-form-urlencoded',
     'application/graphql', 'multipart/form-data',
   ],
+  matchReplaceRules: [],
   maxBodyBytes: 5 * MiB,
   bodyBudgetBytes: 64 * MiB,
   maxConcurrentBodyReads: 2,
@@ -87,6 +91,23 @@ function readRules(rules: unknown): ScopeRule[] {
       ...(r.pathPrefix === undefined ? {} : { pathPrefix: r.pathPrefix }),
     }));
 }
+const MR_PHASES = new Set<MatchReplacePhase>(['request', 'response']);
+const MR_PARTS = new Set<MatchReplacePart>(['method', 'url', 'header', 'body', 'status']);
+/** Validates persisted Match & Replace rules, dropping any that are structurally unsound. */
+function readMatchReplaceRules(rules: unknown): MatchReplaceRule[] {
+  if (!Array.isArray(rules)) return [];
+  return rules
+    .filter((r): r is MatchReplaceRule => !!r && typeof r === 'object'
+      && typeof r.id === 'string' && !!r.id
+      && typeof r.enabled === 'boolean'
+      && MR_PHASES.has(r.phase) && MR_PARTS.has(r.part)
+      && typeof r.match === 'string' && typeof r.replace === 'string'
+      && (r.name === undefined || typeof r.name === 'string'))
+    .map((r): MatchReplaceRule => ({
+      id: r.id, enabled: r.enabled, phase: r.phase, part: r.part, match: r.match, replace: r.replace,
+      ...(r.name === undefined ? {} : { name: r.name }),
+    }));
+}
 export function mergeSettings(partial: Partial<Settings> | null = {}): Settings {
   const p = partial ?? {};
   const settings: Settings = {
@@ -95,6 +116,7 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
     bodyMimeAllowlist: Array.isArray(p.bodyMimeAllowlist)
       ? p.bodyMimeAllowlist.filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim().toLowerCase())
       : [...DEFAULT_SETTINGS.bodyMimeAllowlist],
+    matchReplaceRules: readMatchReplaceRules(p.matchReplaceRules),
   };
   if (p.language === 'auto' || p.language === 'en' || p.language === 'ru') {
     settings.language = p.language;

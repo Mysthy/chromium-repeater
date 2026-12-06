@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { connectHistoryPort, sendMessage } from '../lib/runtime';
 import { RequestEditor } from '../repeater/RequestEditor';
 import '../styles/intercept.css';
+import { MatchReplaceRules } from './MatchReplaceRules';
 import { interceptControl, useIntercept } from './useIntercept';
 
 /** CDP-captured tabs, tracked here so the panel can arm intercept without leaving the view. */
@@ -30,6 +31,9 @@ export function InterceptPanel() {
   const [error, setError] = useState<string | null>(null);
   const editedRef = useRef(new Map<string, string>());
   const [, force] = useState(0);
+  // Response pauses carry only the head until opened; the body is fetched lazily and the full raw cached here.
+  const [respRaw, setRespRaw] = useState<{ id: string; raw: string } | null>(null);
+  const [loadingBody, setLoadingBody] = useState(false);
 
   const enabledOf = useMemo(() => new Map(tabs.map(s => [s.tabId, s.enabled])), [tabs]);
   const selected = pending.find(r => r.id === selectedId) ?? null;
@@ -39,6 +43,18 @@ export function InterceptPanel() {
     if (pending.length === 0) { if (selectedId !== null) setSelectedId(null); return; }
     if (!pending.some(r => r.id === selectedId)) setSelectedId(pending[0].id);
   }, [pending, selectedId]);
+
+  // Fetch the body of a selected response pause so the editor can show the full message.
+  useEffect(() => {
+    const sel = pending.find(r => r.id === selectedId) ?? null;
+    if (!sel || sel.phase !== 'response' || respRaw?.id === sel.id) return;
+    let cancelled = false;
+    setLoadingBody(true);
+    void interceptControl.responseBody(sel.tabId, sel.id)
+      .then(res => { if (!cancelled) { setRespRaw({ id: sel.id, raw: res.ok ? res.raw : sel.raw }); setLoadingBody(false); } })
+      .catch(() => { if (!cancelled) { setRespRaw({ id: sel.id, raw: sel.raw }); setLoadingBody(false); } });
+    return () => { cancelled = true; };
+  }, [selectedId, pending, respRaw]);
 
   const armedTabs = useMemo(
     () => [...new Set([...cdpTabs, ...tabs.filter(s => s.enabled).map(s => s.tabId)])].sort((a, b) => a - b),
@@ -50,12 +66,17 @@ export function InterceptPanel() {
   }, []);
 
   const forward = (r: InterceptedRequest) => {
+    const base = r.phase === 'response' && respRaw?.id === r.id ? respRaw.raw : r.raw;
     const edited = editedRef.current.get(r.id);
-    const changed = edited !== undefined && edited !== r.raw;
+    const changed = edited !== undefined && edited !== base;
     run(interceptControl.forward(r.tabId, r.id, changed ? edited : undefined));
     editedRef.current.delete(r.id);
   };
   const drop = (r: InterceptedRequest) => { run(interceptControl.drop(r.tabId, r.id)); editedRef.current.delete(r.id); };
+
+  const isResponse = selected?.phase === 'response';
+  const bodyLoaded = isResponse && respRaw?.id === selected?.id;
+  const editorRaw = bodyLoaded ? respRaw!.raw : selected?.raw ?? '';
 
   return (
     <div className="intercept-layout">
@@ -97,7 +118,12 @@ export function InterceptPanel() {
                       className={`intercept-item ${r.id === selectedId ? 'is-selected' : ''}`}
                       onClick={() => setSelectedId(r.id)}
                     >
-                      <span className="intercept-item-method mono">{r.method}</span>
+                      <span className={`badge ${r.phase === 'response' ? 'badge-info' : 'badge-muted'}`}>
+                        {r.phase === 'response' ? t('intercept.phase.response') : t('intercept.phase.request')}
+                      </span>
+                      {r.phase === 'response'
+                        ? <span className="intercept-item-method mono">{r.status ?? ''}</span>
+                        : <span className="intercept-item-method mono">{r.method}</span>}
                       <span className="intercept-item-url mono truncate">{r.url}</span>
                       {editedRef.current.has(r.id) && <span className="badge badge-muted">{t('intercept.edited')}</span>}
                     </button>
@@ -106,22 +132,29 @@ export function InterceptPanel() {
               </ul>
             )}
         </section>
+
+        <MatchReplaceRules />
       </aside>
 
       <main className="intercept-main">
         {selected ? (
           <>
             <div className="intercept-main-head">
-              <span className="mono truncate">{t('intercept.editor.label', { method: selected.method, url: selected.url })}</span>
+              <span className="mono truncate">
+                {isResponse
+                  ? t('intercept.editor.responseLabel', { status: selected.status ?? '', url: selected.url })
+                  : t('intercept.editor.label', { method: selected.method, url: selected.url })}
+              </span>
               <div className="intercept-actions">
                 <button type="button" className="btn btn-primary" onClick={() => forward(selected)}>{t('intercept.forward')}</button>
                 <button type="button" className="btn btn-danger" onClick={() => drop(selected)}>{t('intercept.drop')}</button>
               </div>
             </div>
+            {isResponse && loadingBody && !bodyLoaded && <p className="intercept-note">{t('intercept.loadingBody')}</p>}
             <RequestEditor
-              key={selected.id}
-              initialRaw={selected.raw}
-              label={t('intercept.editor.aria')}
+              key={`${selected.id}:${bodyLoaded ? 'body' : 'head'}`}
+              initialRaw={editorRaw}
+              label={isResponse ? t('intercept.editor.responseAria') : t('intercept.editor.aria')}
               onChange={raw => { editedRef.current.set(selected.id, raw); force(n => n + 1); }}
               onSubmit={() => forward(selected)}
             />

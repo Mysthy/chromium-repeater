@@ -64,6 +64,8 @@ export interface RequestMap {
   'intercept/forward': Route<{ tabId: number; id: string; raw?: string }>;
   'intercept/drop': Route<{ tabId: number; id: string }>;
   'intercept/forward-all': Route<{ tabId: number }>;
+  /** Response pauses only: read the paused response body on demand and return the full editable raw response. */
+  'intercept/response-body': Route<{ tabId: number; id: string }, { raw: string }>;
   'settings/changed': Route<Empty>;
 }
 export type RuntimeRequest = {
@@ -138,9 +140,10 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
     case 'intercept/disable':
     case 'intercept/forward-all': return validTab(x.tabId);
     case 'intercept/state': return true;
+    case 'intercept/response-body': return validTab(x.tabId) && typeof x.id === 'string' && !!x.id;
     case 'intercept/forward':
     case 'intercept/drop': return validTab(x.tabId) && typeof x.id === 'string' && !!x.id
-      && (x.type === 'intercept/drop' || x.raw === undefined || typeof x.raw === 'string');
+      && (x.type !== 'intercept/forward' || x.raw === undefined || typeof x.raw === 'string');
     default: return false;
   }
 }
