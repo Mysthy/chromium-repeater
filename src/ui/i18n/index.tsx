@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import type { LanguageSetting } from '../../shared/settings';
 import { COMMON_EN, COMMON_RU } from './common';
+import { DECODER_EN, DECODER_RU } from './decoder';
 import { HISTORY_EN } from './history.en';
 import { HISTORY_RU } from './history.ru';
 import { INTERCEPT_EN } from './intercept.en';
@@ -24,6 +25,7 @@ export const MESSAGES = {
     ...INTRUDER_EN,
     ...INTERCEPT_EN,
     ...JWT_EN,
+    ...DECODER_EN,
   },
   ru: {
     ...COMMON_RU,
@@ -33,6 +35,7 @@ export const MESSAGES = {
     ...INTRUDER_RU,
     ...INTERCEPT_RU,
     ...JWT_RU,
+    ...DECODER_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

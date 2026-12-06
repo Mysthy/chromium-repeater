@@ -81,6 +81,15 @@ export function InterceptIcon() {
   );
 }
 
+export function DecoderIcon() {
+  return (
+    <IconFrame>
+      <path d="M6 3.2C4.6 3.2 4.7 5 4.7 6.3c0 1-.8 1.7-1.5 1.7.7 0 1.5.7 1.5 1.7 0 1.3-.1 3.1 1.3 3.1" />
+      <path d="M10 3.2c1.4 0 1.3 1.8 1.3 3.1 0 1 .8 1.7 1.5 1.7-.7 0-1.5.7-1.5 1.7 0 1.3.1 3.1-1.3 3.1" />
+    </IconFrame>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <IconFrame>
