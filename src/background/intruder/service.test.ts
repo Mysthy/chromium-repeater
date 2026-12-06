@@ -66,6 +66,45 @@ describe('IntruderService', () => {
     expect(attack.sent).toBe(3);
   });
 
+  it('recursive-grep walks a response-fed chain and records tokens for the Sequencer', async () => {
+    const bodies = ['tok=t1', 'tok=t2', 'no more tokens'];
+    let i = 0;
+    runPlan.mockImplementation(() => Promise.resolve(completed(bodies[i++] ?? 'no more tokens')));
+    const id = await service.start(start({
+      sets: [{
+        spec: { kind: 'recursive-grep', initial: 't0', extract: { id: 'rec', mode: 'regex', pattern: 'tok=(\\w+)', group: 1 }, max: 10 },
+        rules: [],
+      }],
+    }));
+    await service.idle();
+    // t0 -> response tok=t1 -> t1 -> response tok=t2 -> t2 -> response has no token -> chain ends (3 sends).
+    expect(runPlan).toHaveBeenCalledTimes(3);
+    const rows = await results(id);
+    expect(rows.map(r => r.payloads[0])).toEqual(['t0', 't1', 't2']);
+    expect(rows[0].grepExtract?.rec).toBe('t1');
+    expect(rows[1].grepExtract?.rec).toBe('t2');
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.status).toBe('completed');
+    expect(attack.sent).toBe(3);
+    // the recursive rule becomes a grep-extract column, so the Sequencer's "intruder" source can analyze the chain.
+    expect(attack.grepExtract.some(r => r.id === 'rec')).toBe(true);
+  });
+
+  it('recursive-grep stops at max steps when the chain never ends', async () => {
+    let n = 0;
+    runPlan.mockImplementation(() => Promise.resolve(completed('tok=t' + (++n))));
+    const id = await service.start(start({
+      sets: [{
+        spec: { kind: 'recursive-grep', initial: 't0', extract: { id: 'rec', mode: 'regex', pattern: 'tok=(\\w+)', group: 1 }, max: 4 },
+        rules: [],
+      }],
+    }));
+    await service.idle();
+    expect(runPlan).toHaveBeenCalledTimes(4);
+    const attack = await getIntruderAttack(id) as IntruderAttack;
+    expect(attack.done).toBe(4);
+  });
+
   it('records a blocked plan and keeps going', async () => {
     planSendRequest.mockResolvedValueOnce({ ok: false, method: '', url: '', lint: [], blockReason: 'nope' });
     const id = await service.start(start());

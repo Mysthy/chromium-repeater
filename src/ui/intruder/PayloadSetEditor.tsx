@@ -91,6 +91,7 @@ export function PayloadSetEditor({ index, set, showIndex, onChange }: PayloadSet
           <option value="numbers">{t('intruder.set.numbers')}</option>
           <option value="null">{t('intruder.set.null')}</option>
           <option value="brute">{t('intruder.set.brute')}</option>
+          <option value="recursive-grep">{t('intruder.set.recursive')}</option>
         </select>
       </div>
 
@@ -120,6 +121,15 @@ export function PayloadSetEditor({ index, set, showIndex, onChange }: PayloadSet
           <label className="intruder-field-grow">{t('intruder.set.charset')}<input className="input mono" value={set.charset} onChange={e => patch({ charset: e.target.value })} /></label>
           <label>{t('intruder.set.min')}<input className="input mono" value={set.min} onChange={e => patch({ min: e.target.value })} /></label>
           <label>{t('intruder.set.max')}<input className="input mono" value={set.max} onChange={e => patch({ max: e.target.value })} /></label>
+        </div>
+      )}
+      {set.kind === 'recursive-grep' && (
+        <div className="intruder-fields">
+          <p className="intruder-field-wide muted">{t('intruder.set.recursiveHint')}</p>
+          <label className="intruder-field-grow">{t('intruder.set.recursiveInitial')}<input className="input mono" value={set.recInitial} onChange={e => patch({ recInitial: e.target.value })} /></label>
+          <label className="intruder-field-grow">{t('intruder.set.recursivePattern')}<input className="input mono" placeholder="token=([A-Za-z0-9]+)" value={set.recPattern} onChange={e => patch({ recPattern: e.target.value })} /></label>
+          <label>{t('intruder.set.recursiveGroup')}<input className="input mono" value={set.recGroup} onChange={e => patch({ recGroup: e.target.value })} /></label>
+          <label>{t('intruder.set.recursiveMax')}<input className="input mono" value={set.recMax} onChange={e => patch({ recMax: e.target.value })} /></label>
         </div>
       )}
 

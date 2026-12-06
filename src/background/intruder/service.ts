@@ -10,9 +10,11 @@
  * that need packet-level timing (see §11, single-packet).
  */
 import { attackSize } from '../../core/intruder/attack';
-import { toPlan } from '../../core/intruder/config';
+import { toPlan, type RecursiveGrepSpec } from '../../core/intruder/config';
 import { generate, renderRaw } from '../../core/intruder/engine';
 import { runGrepExtract, runGrepMatch } from '../../core/intruder/extract';
+import { applyRules, type ProcessingRule } from '../../core/intruder/processing';
+import { clampRecursiveMax, isRecursiveGrepSpec, nextRecursiveToken } from '../../core/intruder/recursive';
 import { parseMarked, type MarkedRequest } from '../../core/intruder/markers';
 import { utf8Decode } from '../../core/bytes';
 import type { PortMessage, StartIntruderRequest } from '../../shared/messages';
@@ -91,6 +93,19 @@ export class IntruderService {
         + MAX_ATTACK_REQUESTS.toLocaleString() + '. Narrow the payload set or positions.');
     }
 
+    // Recursive-grep is a sequential feedback chain whose length is unknown up front; bound it by its own max, and
+    // make sure its extraction rule is recorded as a grep-extract column so the chain's tokens flow to the Sequencer.
+    const firstSpec = sets[0]?.spec;
+    const recursive = isRecursiveGrepSpec(firstSpec) ? firstSpec : undefined;
+    let total = size.count;
+    let capped = size.capped;
+    let grepExtract = Array.isArray(req.grepExtract) ? req.grepExtract : [];
+    if (recursive) {
+      total = clampRecursiveMax(recursive.max);
+      capped = false;
+      if (!grepExtract.some(r => r.id === recursive.extract.id)) grepExtract = [...grepExtract, recursive.extract];
+    }
+
     const now = Date.now();
     const attack: IntruderAttack = {
       id: crypto.randomUUID(),
@@ -101,11 +116,11 @@ export class IntruderService {
       markedRaw: req.markedRaw,
       sets,
       grepMatch: Array.isArray(req.grepMatch) ? req.grepMatch : [],
-      grepExtract: Array.isArray(req.grepExtract) ? req.grepExtract : [],
+      grepExtract,
       throttleMs: Math.max(0, Math.floor(req.throttleMs) || 0),
       concurrency: clampConcurrency(req.concurrency, DEFAULT_CONCURRENCY),
-      total: size.count,
-      capped: size.capped,
+      total,
+      capped,
       status: 'running',
       done: 0,
       sent: 0,
@@ -181,8 +196,14 @@ export class IntruderService {
    */
   private async run(controller: Controller): Promise<void> {
     const { attack, marked } = controller;
+    const recursiveSpec = attack.sets[0] && isRecursiveGrepSpec(attack.sets[0].spec) ? attack.sets[0].spec : undefined;
     const skipToken = '\u0000intruder-skip\u0000' + crypto.randomUUID();
     try {
+      if (recursiveSpec) {
+        await this.runRecursiveChain(controller, recursiveSpec, attack.sets[0].rules);
+        attack.status = controller.stopped ? 'stopped' : 'completed';
+        return;
+      }
       const iter = generate({ marked, type: attack.type, sets: attack.sets }, skipToken)[Symbol.iterator]();
       // Missing / <= 1 (older rows, or an explicit sequential request) runs one at a time, as the engine used to.
       const workers = clampConcurrency(attack.concurrency, MIN_CONCURRENCY);
@@ -225,6 +246,49 @@ export class IntruderService {
       attack.endedAt = Date.now();
       await putAttack(attack).catch(err => console.error('intruder: storing terminal attack state failed', err));
       this.broadcastProgress(attack);
+    }
+  }
+
+  /**
+   * Recursive-grep: a sequential chain where each request's payload is the token extracted from the PREVIOUS
+   * response (recorded in the grep-extract column keyed by the rule id), seeded by `initial`. Every marked position
+   * is filled with the current payload (battering-ram style). The chain stops at `max`, when extraction yields no
+   * token, on a non-completed send, when a skip-if rule drops the payload, or when the attack is stopped. It honors
+   * pause and throttle like the worker pool, but never runs concurrently - each step needs the prior response.
+   */
+  private async runRecursiveChain(controller: Controller, spec: RecursiveGrepSpec, rules: ProcessingRule[]): Promise<void> {
+    const { attack, marked } = controller;
+    const max = clampRecursiveMax(spec.max);
+    const ruleId = spec.extract.id;
+    let payload: string | null = spec.initial;
+    let nextDispatchAt = 0;
+    let index = 0;
+    while (index < max && payload !== null) {
+      if (controller.stopped) return;
+      if (controller.paused) {
+        await new Promise<void>(res => controller.waiters.push(res));
+        continue; // re-check stopped / paused / limit after waking
+      }
+      const current: string = payload;
+      const display = marked.positions.map(() => current);
+      const processed = applyRules(current, rules);
+      if (processed === null) { // a skip-if rule dropped this payload: record it and end the chain
+        await this.record(controller, this.skippedResult(attack, index, display));
+        return;
+      }
+      if (attack.throttleMs > 0) {
+        const nowMs = Date.now();
+        const at = Math.max(nowMs, nextDispatchAt);
+        nextDispatchAt = at + attack.throttleMs;
+        const delay = at - nowMs;
+        if (delay > 0) await new Promise<void>(res => setTimeout(res, delay));
+        if (controller.stopped) return;
+      }
+      const raw = renderRaw(marked, marked.positions.map(() => processed));
+      const result = await this.sendOne(attack, index, display, raw);
+      await this.record(controller, result);
+      index += 1;
+      payload = result.status === 'completed' ? nextRecursiveToken(result.grepExtract, ruleId) : null;
     }
   }
 

@@ -7,12 +7,13 @@ import { countPositions, clearMarkers, insertMarkers, MARKER, parseMarked, type 
 import { autoRanges } from '../../core/intruder/markers';
 import { attackSize, setsNeeded, type AttackType } from '../../core/intruder/attack';
 import { toPlan, type PayloadSetConfig, type PayloadSetSpec } from '../../core/intruder/config';
+import { clampRecursiveMax, isRecursiveGrepSpec } from '../../core/intruder/recursive';
 import type { ProcessingRule } from '../../core/intruder/processing';
 import type { GrepExtractRule, GrepMatchRule } from '../../core/intruder/extract';
 import type { RepeaterTarget } from '../../shared/model';
 import type { StartIntruderRequest } from '../../shared/messages';
 
-export type SetKind = 'text' | 'numbers' | 'null' | 'brute';
+export type SetKind = 'text' | 'numbers' | 'null' | 'brute' | 'recursive-grep';
 export interface UiPayloadSet {
   id: string;
   kind: SetKind;
@@ -26,6 +27,11 @@ export interface UiPayloadSet {
   charset: string;
   min: string;
   max: string;
+  /** recursive-grep: the seed payload, the regex that pulls the next payload from a response, its capture group, and a chain cap. */
+  recInitial: string;
+  recPattern: string;
+  recGroup: string;
+  recMax: string;
   rules: ProcessingRule[];
 }
 export interface UiGrepMatch { id: string; pattern: string; isRegex: boolean; caseSensitive: boolean }
@@ -58,7 +64,8 @@ const uid = (prefix: string) => prefix + '-' + (++counter) + '-' + Math.random()
 export function blankSet(): UiPayloadSet {
   return {
     id: uid('set'), kind: 'text', text: '', from: '1', to: '100', step: '1', format: 'decimal',
-    minWidth: '', n: '10', charset: 'abcdefghijklmnopqrstuvwxyz', min: '1', max: '3', rules: [],
+    minWidth: '', n: '10', charset: 'abcdefghijklmnopqrstuvwxyz', min: '1', max: '3',
+    recInitial: '', recPattern: '', recGroup: '1', recMax: '100', rules: [],
   };
 }
 
@@ -124,6 +131,17 @@ function toSpec(set: UiPayloadSet): PayloadSetSpec {
       return { kind: 'null', n: Math.max(0, Math.floor(Number(set.n) || 0)) };
     case 'brute':
       return { kind: 'brute', spec: { charset: set.charset, minLength: Number(set.min) || 0, maxLength: Number(set.max) || 0 } };
+    case 'recursive-grep':
+      return {
+        kind: 'recursive-grep',
+        initial: set.recInitial,
+        // The extraction rule id is stable per set, so it names the grep-extract column the chain fills (→ Sequencer).
+        extract: {
+          id: 'rec-' + set.id, mode: 'regex', pattern: set.recPattern,
+          ...(set.recGroup.trim() ? { group: Math.max(0, Math.floor(Number(set.recGroup) || 0)) } : {}),
+        },
+        max: clampRecursiveMax(Number(set.recMax) || undefined),
+      };
     default:
       return { kind: 'text', text: set.text };
   }
@@ -168,7 +186,11 @@ export function buildStartRequest(state: IntruderState): StartIntruderRequest {
 export function estimateSize(state: IntruderState): { count: number; capped: boolean } | null {
   const parsed = parseMarked(state.markedRaw);
   if (!parsed.ok) return null;
-  return attackSize(toPlan({ marked: parsed.value, type: state.type, sets: toSetConfigs(state) }));
+  const sets = toSetConfigs(state);
+  // A recursive-grep chain's length is unknown up front; show its configured maximum as an upper bound.
+  const first = sets[0]?.spec;
+  if (isRecursiveGrepSpec(first)) return { count: clampRecursiveMax(first.max), capped: false };
+  return attackSize(toPlan({ marked: parsed.value, type: state.type, sets }));
 }
 
 export function newGrepMatch(): UiGrepMatch { return { id: uid('m'), pattern: '', isRegex: false, caseSensitive: false }; }
