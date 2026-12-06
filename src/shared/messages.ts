@@ -1,8 +1,9 @@
 import type { AttackType } from '../core/intruder/attack';
 import type { PayloadSetConfig } from '../core/intruder/config';
 import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
-import type { CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabState, IntruderAttackStatus,
-  IntruderResult, RepeaterRunStatus, RepeaterTarget } from './model';
+import type { ActiveScanStatus, CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabState,
+  IntruderAttackStatus, IntruderResult, RepeaterRunStatus, RepeaterTarget } from './model';
+import type { ActiveFinding } from '../core/scanner/active';
 import type { WebSocketMode } from './websocket';
 import type { WsFrameKind } from '../core/wsrepeater/frame';
 import type { WsRepeaterSession } from './wsrepeater';
@@ -30,6 +31,9 @@ export type PortMessage =
   | { type: 'intruder-progress'; attackId: string; status: IntruderAttackStatus;
       done: number; sent: number; skipped: number; errors: number; total: number }
   | { type: 'intruder-result'; attackId: string; result: IntruderResult }
+  | { type: 'active-scan-progress'; scanId: string; status: ActiveScanStatus;
+      done: number; total: number; sent: number; skipped: number; errors: number }
+  | { type: 'active-scan-finding'; scanId: string; finding: ActiveFinding }
   | { type: 'intercept-state'; tabs: InterceptTabState[] }
   | { type: 'intercept-paused'; request: InterceptedRequest }
   | { type: 'intercept-resolved'; tabId: number; id: string; action: 'forward' | 'drop' };
@@ -37,6 +41,15 @@ export type PortMessage =
 type Failure = { ok: false; error: string };
 type Route<Request, Result = object> = { request: Request; response: ({ ok: true } & Result) | Failure };
 type Empty = Record<never, never>;
+
+/** The base request a UI sends to start a narrow active scan; the SW parses `raw`, derives probes and sends in scope. */
+export interface StartActiveScanRequest {
+  target: RepeaterTarget;
+  /** The raw HTTP/1.1 base request the probes are derived from. */
+  raw: string;
+  /** Minimum milliseconds between probe launches; clamped to >= 0 by the SW. */
+  throttleMs?: number;
+}
 
 /** The whole Intruder attack configuration a UI sends to start one. The SW re-parses markedRaw and rebuilds sets. */
 export interface StartIntruderRequest {
@@ -63,6 +76,8 @@ export interface RequestMap {
   'intruder/resume': Route<{ attackId: string }>;
   'intruder/stop': Route<{ attackId: string }>;
   'intruder/delete': Route<{ attackId: string }>;
+  'scanner/active-start': Route<{ scan: StartActiveScanRequest }, { scanId: string }>;
+  'scanner/active-stop': Route<{ scanId: string }>;
   'intercept/enable': Route<{ tabId: number }>;
   'intercept/disable': Route<{ tabId: number }>;
   'intercept/state': Route<Empty, { tabs: InterceptTabState[]; pending: InterceptedRequest[] }>;
@@ -148,6 +163,14 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
     case 'intruder/resume':
     case 'intruder/stop':
     case 'intruder/delete': return typeof x.attackId === 'string' && !!x.attackId;
+    case 'scanner/active-start': {
+      const s = x.scan;
+      return record(s) && typeof s.raw === 'string' && !!s.raw && record(s.target)
+        && (s.target.scheme === 'http' || s.target.scheme === 'https') && isValidTargetHost(s.target.host)
+        && (s.target.port === undefined || validPort(s.target.port))
+        && (s.throttleMs === undefined || (typeof s.throttleMs === 'number' && Number.isFinite(s.throttleMs) && s.throttleMs >= 0));
+    }
+    case 'scanner/active-stop': return typeof x.scanId === 'string' && !!x.scanId;
     case 'intercept/enable':
     case 'intercept/disable':
     case 'intercept/forward-all': return validTab(x.tabId);

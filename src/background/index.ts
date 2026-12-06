@@ -16,6 +16,7 @@ import { RepeaterCorrelator } from './repeater/correlate';
 import { registerRepeaterListeners } from './repeater/listeners';
 import { RepeaterService } from './repeater/service';
 import { recoverPendingRuns } from './repeater/store';
+import { ActiveScanService } from './scanner/active-service';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
 import { WsRepeaterService } from './wsrepeater/service';
@@ -34,6 +35,7 @@ export interface BackgroundContext {
   writer: StorageWriter;
   manager: CaptureManager;
   intruder: IntruderService;
+  activeScanner: ActiveScanService;
   intercept: InterceptService;
   wsrepeater: WsRepeaterService;
   collaborator: CollaboratorService;
@@ -94,6 +96,7 @@ export function startBackground(): BackgroundContext {
   const repeaterCorrelator = new RepeaterCorrelator(chrome.runtime.id);
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
   const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
+  const activeScanner = new ActiveScanService({ repeater, getSettings: () => settings.get(), broadcast });
   const wsrepeater = new WsRepeaterService({ getSettings: () => settings.get(), broadcast });
   // Offline Collaborator scaffold: ships the never-configured offline provider (no external interaction server).
   const collaborator = new CollaboratorService({ getSettings: () => settings.get(), broadcast });
@@ -146,6 +149,18 @@ export function startBackground(): BackgroundContext {
       intruder.stop(request.attackId);
       await intruder.idle();
       await deleteIntruderAttack(request.attackId);
+      return { ok: true };
+    },
+    async 'scanner/active-start'(request) {
+      if (!chrome.declarativeNetRequest) return { ok: false, error: REPEATER_UNAVAILABLE };
+      try {
+        return { ok: true, scanId: activeScanner.start(request.scan) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'scanner/active-stop'(request) {
+      activeScanner.stop(request.scanId);
       return { ok: true };
     },
     async 'intercept/enable'(request) {
@@ -284,6 +299,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, intercept: intercept!, wsrepeater, collaborator, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, activeScanner, intercept: intercept!, wsrepeater, collaborator, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }
