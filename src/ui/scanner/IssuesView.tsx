@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { utf8Decode } from '../../core/bytes';
 import { scanExchange, compareSeverity, type Finding, type Severity } from '../../core/scanner/passive';
+import type { ActiveFinding } from '../../core/scanner/active';
+import type { RepeaterTarget } from '../../shared/model';
 import { getBody, listAllExchanges } from '../../shared/db';
+import { connectHistoryPort, sendMessage } from '../lib/runtime';
 import { useI18n, type MessageKey } from '../i18n';
 import '../styles/scanner.css';
 
@@ -13,6 +16,26 @@ interface Row {
   method: string;
   url: string;
   finding: Finding;
+}
+
+interface ActiveProgress {
+  status: 'running' | 'completed' | 'stopped' | 'failed';
+  done: number;
+  total: number;
+  sent: number;
+  skipped: number;
+  errors: number;
+}
+
+/** Turns a user-typed URL into a minimal GET base request + target; null when it is not a usable http(s) URL. */
+function buildBaseRequest(input: string): { target: RepeaterTarget; raw: string } | null {
+  let url: URL;
+  try { url = new URL(input.trim()); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const scheme = url.protocol === 'https:' ? 'https' : 'http';
+  const target: RepeaterTarget = { scheme, host: url.hostname, ...(url.port ? { port: Number(url.port) } : {}) };
+  const raw = `GET ${url.pathname + url.search} HTTP/1.1\r\nHost: ${url.host}\r\n\r\n`;
+  return { target, raw };
 }
 
 export function IssuesView() {
@@ -56,6 +79,46 @@ export function IssuesView() {
 
   useEffect(() => { void scan(); }, [scan]);
 
+  // ---- Active scan (§10B): opt-in, streamed over the history port -----------
+  const [activeUrl, setActiveUrl] = useState('');
+  const [scanId, setScanId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ActiveProgress | null>(null);
+  const [activeFindings, setActiveFindings] = useState<ActiveFinding[]>([]);
+  const [activeError, setActiveError] = useState<string | null>(null);
+  const scanIdRef = useRef<string | null>(null);
+  scanIdRef.current = scanId;
+
+  useEffect(() => connectHistoryPort({
+    onMessage: message => {
+      if (message.type === 'active-scan-progress' && message.scanId === scanIdRef.current) {
+        const { status, done, total, sent, skipped, errors } = message;
+        setProgress({ status, done, total, sent, skipped, errors });
+      } else if (message.type === 'active-scan-finding' && message.scanId === scanIdRef.current) {
+        setActiveFindings(prev => [...prev, message.finding]);
+      }
+    },
+  }), []);
+
+  const scanning = progress?.status === 'running';
+
+  const startActive = useCallback(async () => {
+    const built = buildBaseRequest(activeUrl);
+    if (!built || !new URL(activeUrl.trim()).search) {
+      setActiveError(t('scanner.active.badUrl'));
+      return;
+    }
+    setActiveError(null);
+    setActiveFindings([]);
+    setProgress(null);
+    const res = await sendMessage('scanner/active-start', { scan: { target: built.target, raw: built.raw } });
+    if (res.ok) setScanId(res.scanId);
+    else setActiveError(t('scanner.active.error', { error: res.error }));
+  }, [activeUrl, t]);
+
+  const stopActive = useCallback(() => {
+    if (scanId) void sendMessage('scanner/active-stop', { scanId });
+  }, [scanId]);
+
   const counts = useMemo(() => {
     const c: Record<Severity, number> = { high: 0, medium: 0, low: 0, info: 0 };
     for (const r of rows) c[r.finding.severity]++;
@@ -84,6 +147,67 @@ export function IssuesView() {
           {loading ? t('scanner.scanning') : t('scanner.scan')}
         </button>
       </header>
+
+      <section className="scanner-active" aria-label={t('scanner.active.title')}>
+        <div className="scanner-active-head">
+          <span className="scanner-title">{t('scanner.active.title')}</span>
+          <span className="scanner-note">{t('scanner.active.hint')}</span>
+        </div>
+        <div className="scanner-active-form">
+          <label className="scanner-active-field">
+            <span className="scanner-active-label">{t('scanner.active.urlLabel')}</span>
+            <input
+              type="url"
+              className="input mono"
+              value={activeUrl}
+              placeholder={t('scanner.active.urlPlaceholder')}
+              onChange={e => setActiveUrl(e.target.value)}
+              disabled={scanning}
+            />
+          </label>
+          {scanning
+            ? <button type="button" className="btn btn-sm" onClick={stopActive}>{t('scanner.active.stop')}</button>
+            : (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => void startActive()} disabled={!activeUrl.trim()}>
+                {t('scanner.active.start')}
+              </button>
+            )}
+        </div>
+        {activeError && <p className="scanner-error" role="alert">{activeError}</p>}
+        {progress && (
+          <p className="scanner-note mono" role="status">
+            {progress.status === 'running'
+              ? t('scanner.active.running', { done: progress.done, total: progress.total })
+              : progress.status === 'stopped'
+                ? t('scanner.active.stopped', { sent: progress.sent, findings: activeFindings.length })
+                : t('scanner.active.done', {
+                    sent: progress.sent, skipped: progress.skipped, errors: progress.errors, findings: activeFindings.length,
+                  })}
+          </p>
+        )}
+        {progress && progress.status !== 'running' && activeFindings.length === 0 && !activeError && (
+          <p className="empty-note scanner-pad">{t('scanner.active.noFindings')}</p>
+        )}
+        {activeFindings.length > 0 && (
+          <>
+            <div className="scanner-active-findings-head">{t('scanner.active.findingsHead')}</div>
+            <ul className="scanner-list">
+              {activeFindings.map((f, i) => (
+                <li key={`${f.ruleId}:${i}`} className="scanner-item scanner-item-active">
+                  <span className={`scanner-sev scanner-sev-${f.severity}`}>{t(`scanner.sev.${f.severity}` as MessageKey)}</span>
+                  <div className="scanner-item-main">
+                    <span className="scanner-item-title">{label(f)}</span>
+                    <span className="scanner-item-url mono truncate" title={f.url}>
+                      <span className="scanner-item-method">{f.method}</span> {f.url}
+                    </span>
+                    {f.evidence && <span className="scanner-item-evidence mono">{f.evidence}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
 
       <div className="scanner-body">
         {error

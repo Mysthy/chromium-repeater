@@ -125,6 +125,59 @@
   font-weight: 600;
 }
 
+.scanner-active {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.scanner-active-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scanner-active-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.scanner-active-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.scanner-active-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.scanner-active-field .input {
+  width: 100%;
+}
+
+.scanner-active-findings-head {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.scanner-item-active {
+  border-left: 2px solid var(--warn-border);
+}
+
 .scanner-item-evidence {
   font-size: 11px;
   color: var(--accent-text);

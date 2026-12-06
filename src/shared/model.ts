@@ -150,6 +150,9 @@ export interface RepeaterRun {
   error?: string;
 }
 
+/** Lifecycle of a §10B active scan (opt-in, driven by {@link ../background/scanner/active-service}). */
+export type ActiveScanStatus = 'running' | 'completed' | 'stopped' | 'failed';
+
 export type IntruderAttackStatus = 'running' | 'paused' | 'completed' | 'stopped' | 'failed';
 /** An Intruder attack: one marked request expanded into many, sent through the Repeater transport one at a time. */
 export interface IntruderAttack {
