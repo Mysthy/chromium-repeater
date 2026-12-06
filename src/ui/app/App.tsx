@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
-import { BrandMark, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SettingsIcon, TargetIcon } from '../components/Icons';
+import { BrandMark, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
 import { InterceptPanel } from '../intercept/InterceptPanel';
@@ -18,8 +18,9 @@ const SettingsView = lazy(() => import('../settings/SettingsView').then(module =
 const DecoderPanel = lazy(() => import('../decoder/DecoderPanel').then(module => ({ default: module.DecoderPanel })));
 const SiteMapView = lazy(() => import('../target/SiteMapView').then(module => ({ default: module.SiteMapView })));
 const IssuesView = lazy(() => import('../scanner/IssuesView').then(module => ({ default: module.IssuesView })));
+const SequencerPanel = lazy(() => import('../sequencer/SequencerPanel').then(module => ({ default: module.SequencerPanel })));
 
-type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'intercept' | 'scanner' | 'decoder' | 'settings';
+type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'sequencer' | 'intercept' | 'scanner' | 'decoder' | 'settings';
 
 interface StorageStatus {
   supported: boolean;
@@ -122,6 +123,7 @@ function AppShell({
                 ['target', t('app.nav.target'), TargetIcon],
                 ['repeater', t('app.nav.repeater'), RepeaterIcon],
                 ['intruder', t('app.nav.intruder'), IntruderIcon],
+                ['sequencer', t('app.nav.sequencer'), SequencerIcon],
                 ['intercept', t('app.nav.intercept'), InterceptIcon],
                 ['scanner', t('app.nav.scanner'), ScannerIcon],
                 ['decoder', t('app.nav.decoder'), DecoderIcon],
@@ -213,6 +215,13 @@ function AppShell({
         {view === 'intercept' && (
           <div className="view-slot is-visible">
             <InterceptPanel />
+          </div>
+        )}
+        {view === 'sequencer' && (
+          <div className="view-slot is-visible">
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <SequencerPanel />
+            </Suspense>
           </div>
         )}
         {view === 'scanner' && (

@@ -81,6 +81,17 @@ export function InterceptIcon() {
   );
 }
 
+export function SequencerIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 13.5h11" />
+      <rect x="3.2" y="9" width="2.2" height="3.4" rx="0.4" />
+      <rect x="6.9" y="6" width="2.2" height="6.4" rx="0.4" />
+      <rect x="10.6" y="3.2" width="2.2" height="9.2" rx="0.4" />
+    </IconFrame>
+  );
+}
+
 export function ScannerIcon() {
   return (
     <IconFrame>
