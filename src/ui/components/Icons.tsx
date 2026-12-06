@@ -81,6 +81,17 @@ export function InterceptIcon() {
   );
 }
 
+export function ScannerIcon() {
+  return (
+    <IconFrame>
+      <path d="M2.5 8h11" />
+      <path d="M4 8c0-2 .9-4 4-4s4 2 4 4" opacity="0.5" />
+      <circle cx="8" cy="8" r="1.3" />
+      <path d="M2.5 4.5v-2h2M11.5 2.5h2v2M13.5 11.5v2h-2M4.5 13.5h-2v-2" />
+    </IconFrame>
+  );
+}
+
 export function TargetIcon() {
   return (
     <IconFrame>

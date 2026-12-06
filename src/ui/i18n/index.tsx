@@ -13,6 +13,7 @@ import { interpolate, resolveLocale, type Locale } from './locale';
 import { REPEATER_EN } from './repeater.en';
 import { REPEATER_RU } from './repeater.ru';
 import { SETTINGS_EN, SETTINGS_RU } from './settings';
+import { SCANNER_EN, SCANNER_RU } from './scanner';
 import { TARGET_EN, TARGET_RU } from './target';
 
 export type { Locale } from './locale';
@@ -28,6 +29,7 @@ export const MESSAGES = {
     ...JWT_EN,
     ...DECODER_EN,
     ...TARGET_EN,
+    ...SCANNER_EN,
   },
   ru: {
     ...COMMON_RU,
@@ -39,6 +41,7 @@ export const MESSAGES = {
     ...JWT_RU,
     ...DECODER_RU,
     ...TARGET_RU,
+    ...SCANNER_RU,
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

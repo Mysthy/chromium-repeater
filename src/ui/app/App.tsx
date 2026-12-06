@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabCaptureState } from '../../shared/messages';
 import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } from '../../shared/settings';
-import { BrandMark, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, SettingsIcon, TargetIcon } from '../components/Icons';
+import { BrandMark, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RepeaterIcon, ScannerIcon, SettingsIcon, TargetIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
 import { InterceptPanel } from '../intercept/InterceptPanel';
@@ -17,8 +17,9 @@ const RepeaterPanel = lazy(() => import('../repeater/RepeaterPanel').then(module
 const SettingsView = lazy(() => import('../settings/SettingsView').then(module => ({ default: module.SettingsView })));
 const DecoderPanel = lazy(() => import('../decoder/DecoderPanel').then(module => ({ default: module.DecoderPanel })));
 const SiteMapView = lazy(() => import('../target/SiteMapView').then(module => ({ default: module.SiteMapView })));
+const IssuesView = lazy(() => import('../scanner/IssuesView').then(module => ({ default: module.IssuesView })));
 
-type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'intercept' | 'decoder' | 'settings';
+type AppView = 'history' | 'target' | 'repeater' | 'intruder' | 'intercept' | 'scanner' | 'decoder' | 'settings';
 
 interface StorageStatus {
   supported: boolean;
@@ -122,6 +123,7 @@ function AppShell({
                 ['repeater', t('app.nav.repeater'), RepeaterIcon],
                 ['intruder', t('app.nav.intruder'), IntruderIcon],
                 ['intercept', t('app.nav.intercept'), InterceptIcon],
+                ['scanner', t('app.nav.scanner'), ScannerIcon],
                 ['decoder', t('app.nav.decoder'), DecoderIcon],
                 ['settings', t('app.nav.settings'), SettingsIcon],
               ] as const
@@ -211,6 +213,13 @@ function AppShell({
         {view === 'intercept' && (
           <div className="view-slot is-visible">
             <InterceptPanel />
+          </div>
+        )}
+        {view === 'scanner' && (
+          <div className="view-slot is-visible">
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <IssuesView />
+            </Suspense>
           </div>
         )}
         {view === 'decoder' && (

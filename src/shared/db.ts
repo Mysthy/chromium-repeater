@@ -192,6 +192,21 @@ export function listAllExchangeSummaries(cap = 50_000): Promise<ExchangeSummary[
   });
 }
 
+/** Full exchange records, newest first, up to `cap`, in one transaction — the input to the passive scanner. */
+export function listAllExchanges(cap = 2000): Promise<Exchange[]> {
+  return withDb(async db => {
+    const out: Exchange[] = [];
+    const tx = db.transaction('exchanges');
+    let cursor = await tx.store.index('by-startedAt').openCursor(null, 'prev');
+    while (cursor && out.length < cap) {
+      if (cursor.value.kind === 'exchange') out.push(cursor.value);
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+    return out;
+  });
+}
+
 export const listRecordings = () => withDb(db => db.getAll('recordings'));
 export const listWebSocketConnections = () => withDb(db => db.getAllFromIndex('wsConnections', 'by-activity'));
 export const getWebSocketFrame = (id: string, sequence: number) => withDb(db => db.get('wsFrames', [id, sequence]));
