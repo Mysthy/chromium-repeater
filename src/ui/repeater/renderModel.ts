@@ -150,13 +150,24 @@ const OFFLINE_CSP =
 const EXTERNAL_CSP =
   "default-src 'none'; style-src 'unsafe-inline' http: https: data:; img-src http: https: data:; font-src http: https: data:; form-action 'none';";
 
+/** The origin of an http(s) URL as a CSP source expression, or 'none' when it cannot be expressed safely. */
+function cspOrigin(href: string): string {
+  try {
+    const origin = new URL(href).origin;
+    return /^https?:\/\/[A-Za-z0-9.\-\[\]:]+$/.test(origin) ? origin : "'none'";
+  } catch {
+    return "'none'";
+  }
+}
+
 export function buildSandboxHtml(
   rawHtml: string,
   opts: { baseUrl?: string; allowExternal: boolean },
 ): string {
   const cleaned = neutralizeLinkTargets(neutralizeMetaRefresh(rawHtml)).replace(/^\uFEFF/, '');
-  const csp = opts.allowExternal ? EXTERNAL_CSP : OFFLINE_CSP;
   const safeHref = opts.allowExternal && opts.baseUrl ? safeBaseHref(opts.baseUrl) : null;
+  // base-uri pins the document base to our own <base>: a page's later <base href> cannot redirect relative loads.
+  const csp = opts.allowExternal ? `${EXTERNAL_CSP} base-uri ${safeHref ? cspOrigin(safeHref) : "'none'"};` : OFFLINE_CSP;
   // The first <base> carrying a target wins over the page's own, so every link opens as a refused popup.
   const headAdditions =
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +

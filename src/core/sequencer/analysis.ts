@@ -89,9 +89,13 @@ export function analyzeTokens(rawTokens: readonly string[]): SequencerReport {
   const total = tokens.length;
   const unique = new Set(tokens).size;
 
-  const lengths = tokens.map(t => t.length);
-  const minLength = total > 0 ? Math.min(...lengths) : 0;
-  const maxLength = total > 0 ? Math.max(...lengths) : 0;
+  // A linear pass: Math.min(...lengths) spreads the array onto the call stack and overflows on large samples.
+  let minLength = total > 0 ? Infinity : 0;
+  let maxLength = 0;
+  for (const t of tokens) {
+    if (t.length < minLength) minLength = t.length;
+    if (t.length > maxLength) maxLength = t.length;
+  }
   const sameLength = total > 0 && minLength === maxLength;
 
   const alphabet = new Set<string>();

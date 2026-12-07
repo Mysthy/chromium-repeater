@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { MatchReplacePart, MatchReplacePhase, MatchReplaceRule } from '../../core/intercept/rules';
 import { buildBundle, mergeMatchReplace, parseBundle, serializeBundle } from '../../core/rules/bundle';
 import { useI18n, type MessageKey } from '../i18n';
+import { downloadBlob } from '../lib/download';
+import { unsafeRegexReason } from '../../core/regex-guard';
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
 
 const PHASES: readonly MatchReplacePhase[] = ['request', 'response'];
@@ -42,20 +44,17 @@ export function MatchReplaceRules() {
   // with ids de-duplicated by the core). Imported rules land unsaved, so the user still reviews and saves them.
   const exportRules = () => {
     const text = serializeBundle(buildBundle(rules, Date.now()));
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'chromium-repeater-rules.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([text], { type: 'application/json' }), 'chromium-repeater-rules.json');
     setStatus({ kind: 'ok', text: t('intercept.mr.exported', { count: rules.length }) });
   };
   const importRules = async (file: File) => {
     try {
       const parsed = parseBundle(await file.text());
       if (!parsed.ok) { setStatus({ kind: 'error', text: t('intercept.mr.importError', { error: parsed.error }) }); return; }
-      mutate(mergeMatchReplace(rules, parsed.bundle.matchReplace, 'append'));
-      setStatus({ kind: 'ok', text: t('intercept.mr.imported', { count: parsed.bundle.matchReplace.length }) });
+      // Imported rules always arrive switched off: someone else's url/body rules must be reviewed before they run.
+      const incoming = parsed.bundle.matchReplace.map(r => ({ ...r, enabled: false }));
+      mutate(mergeMatchReplace(rules, incoming, 'append'));
+      setStatus({ kind: 'ok', text: t('intercept.mr.imported', { count: incoming.length }) });
     } catch (e) {
       setStatus({ kind: 'error', text: t('intercept.mr.importError', { error: e instanceof Error ? e.message : String(e) }) });
     }
@@ -136,6 +135,9 @@ export function MatchReplaceRules() {
                       placeholder={t('intercept.mr.matchPlaceholder')}
                       onChange={e => patch(r.id, { match: e.target.value })}
                     />
+                    {r.match && unsafeRegexReason(r.match) && (
+                      <p className="intercept-error" role="alert">{t('intercept.mr.unsafeRegex', { reason: unsafeRegexReason(r.match)! })}</p>
+                    )}
                   </td>
                   <td>
                     <input

@@ -18,8 +18,11 @@ export const RAW_PROTOCOL_VERSION = 1;
 
 /** Hard cap on an outgoing raw request (bytes), mirroring the repeater's generous ceiling. */
 export const MAX_RAW_REQUEST_BYTES = 10 * 1024 * 1024;
-/** Hard cap on an incoming raw response (bytes). */
-export const MAX_RAW_RESPONSE_BYTES = 64 * 1024 * 1024;
+/**
+ * Hard cap on an incoming raw response (bytes). Chrome Native Messaging delivers at most 1 MiB per host→extension
+ * message; the response travels base64-encoded (4/3) inside JSON, so ~768 KiB of raw bytes is the real ceiling.
+ */
+export const MAX_RAW_RESPONSE_BYTES = 768 * 1024;
 
 export const MIN_PORT = 1;
 export const MAX_PORT = 65535;

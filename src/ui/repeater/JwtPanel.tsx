@@ -242,7 +242,7 @@ export function JwtPanel({ raw, onApplyRaw }: JwtPanelProps) {
     try {
       const candidate = builtToken || (await buildFreshToken());
       const key = isAsymmetricAlg(alg) ? publicKey : secret;
-      const valid = await verifyJwt(candidate, key, secretIsBase64);
+      const valid = await verifyJwt(candidate, key, alg, secretIsBase64);
       setVerifyState(valid ? { ok: true } : { ok: false, message: t('jwt.sign.verifyBad') });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

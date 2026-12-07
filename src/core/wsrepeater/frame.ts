@@ -61,6 +61,9 @@ export function encodeFrame(kind: WsFrameKind, data: string): EncodeResult {
 
 /** Bounded display text for a frame: text frames as UTF-8, binary frames as hex, truncated to WS_PREVIEW_CHARS. */
 export function framePreview(kind: WsFrameKind, bytes: Uint8Array): string {
-  const text = kind === 'text' ? utf8Decode(bytes) : toHex(bytes);
+  // Only the bytes that can reach the preview are converted: an unbounded incoming frame must not cost O(size).
+  const text = kind === 'text'
+    ? utf8Decode(bytes.length > WS_PREVIEW_CHARS * 4 ? bytes.subarray(0, WS_PREVIEW_CHARS * 4) : bytes)
+    : toHex(bytes, Math.ceil(WS_PREVIEW_CHARS / 2));
   return text.length > WS_PREVIEW_CHARS ? text.slice(0, WS_PREVIEW_CHARS) : text;
 }

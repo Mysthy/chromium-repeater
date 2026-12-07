@@ -36,7 +36,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Validates and normalises one rule from untrusted JSON. Returns the clean rule or an error string naming the
- * offending field. `enabled` defaults to true when absent; `name` is kept only when it is a string.
+ * offending field. `enabled` defaults to FALSE when absent (an imported rule must be reviewed before it can rewrite
+ * traffic); `name` is kept only when it is a string.
  */
 function coerceRule(value: unknown, where: string): { ok: true; rule: MatchReplaceRule } | { ok: false; error: string } {
   if (!isRecord(value)) return { ok: false, error: `${where}: not an object` };
@@ -50,7 +51,7 @@ function coerceRule(value: unknown, where: string): { ok: true; rule: MatchRepla
   if (name !== undefined && typeof name !== 'string') return { ok: false, error: `${where}: name must be a string` };
   const rule: MatchReplaceRule = {
     id,
-    enabled: enabled === undefined ? true : enabled,
+    enabled: enabled === true,
     phase: phase as MatchReplacePhase,
     part: part as MatchReplacePart,
     match,

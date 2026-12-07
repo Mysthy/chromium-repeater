@@ -40,6 +40,8 @@ export const normalizeUrl = canonicalUrl;
 
 const REQUEST_IDS_PER_KEY = 256;
 
+const MAX_RETIRED_KEYS = 4096;
+
 function rememberId(ids: Set<string>, requestId: string): void {
   ids.add(requestId);
   if (ids.size > REQUEST_IDS_PER_KEY) ids.delete(ids.values().next().value!);
@@ -59,11 +61,20 @@ export function matchesOwnRequest(
     && canonicalUrl(details.url) === canonicalUrl(url);
 }
 
+/** Bytes → Latin-1 string without spreading the array onto the call stack (which overflows past ~64K). */
+function latin1(bytes: ArrayLike<number>): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    out += String.fromCharCode.apply(null, Array.prototype.slice.call(bytes, i, i + 8192) as number[]);
+  }
+  return out;
+}
+
 function toHeaders(list: WebRequestHeaderLike[] | undefined): Header[] | undefined {
   if (!list) return undefined;
   return list.map(h => ({
     name: h.name,
-    value: h.value ?? (h.binaryValue ? String.fromCharCode(...Array.from(h.binaryValue)) : ''),
+    value: h.value ?? (h.binaryValue ? latin1(h.binaryValue) : ''),
   }));
 }
 
@@ -117,6 +128,8 @@ export class RepeaterCorrelator {
     if (!ids) {
       ids = new Set();
       this.retired.set(key, ids);
+      // Bound the outer map too: after a large Intruder run every distinct (method, url) left a key behind.
+      if (this.retired.size > MAX_RETIRED_KEYS) this.retired.delete(this.retired.keys().next().value!);
     }
     rememberId(ids, requestId);
   }

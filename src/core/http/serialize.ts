@@ -56,12 +56,16 @@ export const serializeResponse = (res: RawResponse): Uint8Array => serialize(res
 
 export function buildRawRequest(input: {
   method: string; url: string | URL; headers: Header[]; body: Uint8Array; version?: string;
+  /** Keep a Host header the caller supplied (e.g. a Host-header-injection payload) instead of rewriting it. */
+  keepHost?: boolean;
 }): RawRequest {
   const url = new URL(input.url);
   const hasHost = input.headers.some(h => h.name.toLowerCase() === 'host');
   return {
     method: input.method, target: url.pathname + url.search, version: input.version ?? 'HTTP/1.1',
-    headers: hasHost ? setHeader(input.headers, 'Host', url.host) : [{ name: 'Host', value: url.host }, ...input.headers],
+    headers: hasHost
+      ? (input.keepHost ? input.headers : setHeader(input.headers, 'Host', url.host))
+      : [{ name: 'Host', value: url.host }, ...input.headers],
     body: input.body,
   };
 }

@@ -42,10 +42,10 @@ test('parseBundle rejects a malformed rule, naming the index', () => {
   assert.match((r as { ok: false; error: string }).error, /matchReplace\[1\]/);
 });
 
-test('parseBundle defaults a missing enabled to true and drops a non-string name', () => {
+test('parseBundle defaults a missing enabled to false (imported rules need review) and drops a non-string name', () => {
   const r = parseBundle(JSON.stringify({ kind: RULE_BUNDLE_KIND, version: 1, matchReplace: [{ id: 'x', phase: 'response', part: 'body', match: 'a', replace: 'b' }] }));
   assert.ok(r.ok);
-  assert.equal(r.bundle.matchReplace[0]!.enabled, true);
+  assert.equal(r.bundle.matchReplace[0]!.enabled, false);
   assert.equal('name' in r.bundle.matchReplace[0]!, false);
 });
 

@@ -14,8 +14,13 @@ const GROUPS: { kind: 'text' | 'binary' | 'hash'; ids: CodecId[] }[] = [
 ];
 const IS_HASH = new Set(CODECS.filter(c => c.kind === 'hash').map(c => c.id));
 
+const RENDER_CAP = 256 * 1024;
+
 function render(bytes: Uint8Array, view: View): string {
-  return view === 'hex' ? hexdump(bytes) : utf8Decode(bytes);
+  // Rendering is capped: a large stage output would otherwise freeze the UI thread.
+  const shown = bytes.length > RENDER_CAP ? bytes.subarray(0, RENDER_CAP) : bytes;
+  const text = view === 'hex' ? hexdump(shown) : utf8Decode(shown);
+  return bytes.length > RENDER_CAP ? text + '\n… (' + (bytes.length - RENDER_CAP) + ' more bytes not shown)' : text;
 }
 
 export function DecoderPanel() {
@@ -42,7 +47,12 @@ export function DecoderPanel() {
   const addStep = () => setSteps(prev => [...prev, { codec: 'base64', direction: 'decode' }]);
   const clear = () => { setSteps([]); setSmartNote(false); };
   const updateStep = (index: number, patch: Partial<PipelineStep>) =>
-    setSteps(prev => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+    setSteps(prev => prev.map((s, i) => {
+      if (i !== index) return s;
+      const next = { ...s, ...patch };
+      // Hashes are one-way: keep the stored direction in step with what the (disabled) selector shows.
+      return IS_HASH.has(next.codec) ? { ...next, direction: 'encode' } : next;
+    }));
   const removeStep = (index: number) => setSteps(prev => prev.filter((_, i) => i !== index));
 
   const lastBytes = steps.length === 0 ? inputBytes : results[results.length - 1]?.bytes ?? null;

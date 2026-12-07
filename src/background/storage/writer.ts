@@ -20,6 +20,8 @@ type PruneTx = IDBPTransaction<RepeaterDB, ['exchanges', 'bodies', 'meta'], 'rea
 const BODY_BYTES_META_KEY = 'bodyStoreBytes';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DELETE_CHUNK = 500;
+/** Finished Intruder attacks kept by retention (newest first); older ones and their results are deleted. */
+export const MAX_KEPT_INTRUDER_ATTACKS = 20;
 const MAX_BACKOFF_MS = 30_000;
 const MAX_DROPPED_REMEMBERED = 5000;
 const MAX_PENDING_SOCKETS = 512;
@@ -583,6 +585,27 @@ export class StorageWriter {
     return bytes;
   }
 
+  /**
+   * Intruder retention: finished attacks older than the metadata cutoff are deleted, and beyond the newest
+   * MAX_KEPT_INTRUDER_ATTACKS finished ones the rest go too, so result previews cannot grow IndexedDB without bound.
+   * Running / paused attacks are never touched.
+   */
+  private async pruneIntruder(db: Db, cutoff: number): Promise<void> {
+    const attacks = await db.getAllFromIndex('intruderAttacks', 'by-createdAt');
+    const finished = attacks.filter(a => a.status !== 'running' && a.status !== 'paused').sort((a, b) => b.createdAt - a.createdAt);
+    const doomed = finished.filter((a, i) => a.createdAt < cutoff || i >= MAX_KEPT_INTRUDER_ATTACKS).map(a => a.id);
+    for (const attackId of doomed) {
+      const tx = db.transaction(['intruderAttacks', 'intruderResults'], 'readwrite');
+      await tx.objectStore('intruderAttacks').delete(attackId);
+      let cursor = await tx.objectStore('intruderResults').index('by-attack').openCursor(attackId);
+      while (cursor) {
+        await cursor.delete();
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+    }
+  }
+
   private async doRetention(force: boolean): Promise<void> {
     const now = this.opts.now();
     if (!force && now - this.lastRetentionAt < this.opts.retentionIntervalMs) return;
@@ -619,6 +642,7 @@ export class StorageWriter {
       const wsChanged = await writeWebSocketJournal(journalTx, new Map(), [], cutoff, this.opts.getSettings().maxBodyStoreBytes);
       await journalTx.done;
       if (wsChanged) this.opts.broadcast({ type: 'websocket-changed' });
+      await this.pruneIntruder(db, cutoff);
     });
     if (removed.length) this.opts.broadcast({ type: 'exchanges-removed', ids: removed });
   }

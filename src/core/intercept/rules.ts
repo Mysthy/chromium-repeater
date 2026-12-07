@@ -7,6 +7,7 @@
  * An invalid regex makes the rule a silent no-op (never throws), matching runGrepMatch/runGrepExtract in the
  * Intruder grep core. The caller filters rules by phase before calling applyRules; applyRules dispatches by part.
  */
+import { guardedRegex, MAX_REGEX_INPUT } from '../regex-guard';
 export type MatchReplacePhase = 'request' | 'response';
 export type MatchReplacePart = 'method' | 'url' | 'header' | 'body' | 'status';
 
@@ -36,12 +37,9 @@ const PART_FIELD: Record<MatchReplacePart, keyof MatchReplaceTarget> = {
   method: 'method', url: 'url', header: 'headers', body: 'body', status: 'status',
 };
 
+/** Compiles a rule pattern, refusing ReDoS-prone shapes (the rule then has no effect). */
 function safeRegex(source: string): RegExp | null {
-  try {
-    return new RegExp(source, 'g');
-  } catch {
-    return null;
-  }
+  return guardedRegex(source, 'g');
 }
 
 /** Applies one rule to a field's text. An empty match on the header part appends the replacement as a new line. */
@@ -52,7 +50,7 @@ function applyOne(part: MatchReplacePart, value: string, rule: MatchReplaceRule)
     return value;
   }
   const re = safeRegex(rule.match);
-  if (!re) return value;
+  if (!re || value.length > MAX_REGEX_INPUT) return value;
   return value.replace(re, rule.replace);
 }
 

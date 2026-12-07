@@ -4,8 +4,6 @@ import { DEFAULT_SETTINGS, mergeSettings, type LanguageSetting, type Settings } 
 import { BrandMark, CollaboratorIcon, ComparerIcon, DecoderIcon, HistoryIcon, InterceptIcon, IntruderIcon, RawTransportIcon, RepeaterIcon, ScannerIcon, SequencerIcon, SettingsIcon, TargetIcon, WsRepeaterIcon } from '../components/Icons';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { HistoryView } from '../history/HistoryView';
-import { InterceptPanel } from '../intercept/InterceptPanel';
-import { IntruderPanel } from '../intruder/IntruderPanel';
 import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
@@ -13,6 +11,9 @@ import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
 import { onOpenRepeaterTab } from './events';
 
 // History is the start view; Repeater and Settings load on first open to keep the initial chunk small.
+// Intercept pulls in the CodeMirror RequestEditor: keep both tool panels out of the startup chunk.
+const InterceptPanel = lazy(() => import('../intercept/InterceptPanel').then(m => ({ default: m.InterceptPanel })));
+const IntruderPanel = lazy(() => import('../intruder/IntruderPanel').then(m => ({ default: m.IntruderPanel })));
 const RepeaterPanel = lazy(() => import('../repeater/RepeaterPanel').then(module => ({ default: module.RepeaterPanel })));
 const SettingsView = lazy(() => import('../settings/SettingsView').then(module => ({ default: module.SettingsView })));
 const DecoderPanel = lazy(() => import('../decoder/DecoderPanel').then(module => ({ default: module.DecoderPanel })));
@@ -217,12 +218,16 @@ function AppShell({
         )}
         {view === 'intruder' && (
           <div className="view-slot is-visible">
-            <IntruderPanel />
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <IntruderPanel />
+            </Suspense>
           </div>
         )}
         {view === 'intercept' && (
           <div className="view-slot is-visible">
-            <InterceptPanel />
+            <Suspense fallback={<p role="status" className="muted repeater-pad">{t('common.loading')}</p>}>
+              <InterceptPanel />
+            </Suspense>
           </div>
         )}
         {view === 'sequencer' && (
