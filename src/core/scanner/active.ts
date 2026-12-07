@@ -194,7 +194,7 @@ export function generateProbes(
  * Reads one probe's response and returns any finding it proves. A signal is only raised when the probe's own unique
  * marker is what came back, so two probes never cross-trigger and reflections of unrelated content are ignored.
  */
-export function analyzeProbeResponse(probe: Probe, response: ProbeResponse): Finding[] {
+export function analyzeProbeResponse(probe: Probe, response: ProbeResponse, baseline?: ProbeResponse): Finding[] {
   const name = probe.point.name;
   switch (probe.kind) {
     case 'reflected-xss': {
@@ -207,7 +207,8 @@ export function analyzeProbeResponse(probe: Probe, response: ProbeResponse): Fin
       return [];
     }
     case 'error-sqli': {
-      const signature = SQL_ERROR_SIGNATURES.find(sig => response.body.includes(sig));
+      // A signature the unmodified (baseline) response already contains is page content, not an injected error.
+      const signature = SQL_ERROR_SIGNATURES.find(sig => response.body.includes(sig) && !baseline?.body.includes(sig));
       return signature
         ? [{ ruleId: 'active-sqli', severity: 'high', marker: 'sqli-error', evidence: truncate(name + ' · ' + signature) }]
         : [];

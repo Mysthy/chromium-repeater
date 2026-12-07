@@ -17,6 +17,7 @@ import { applyRules, type ProcessingRule } from '../../core/intruder/processing'
 import { clampRecursiveMax, isRecursiveGrepSpec, nextRecursiveToken } from '../../core/intruder/recursive';
 import { parseMarked, type MarkedRequest } from '../../core/intruder/markers';
 import { utf8Decode } from '../../core/bytes';
+import { inScope } from '../../core/scope';
 import type { PortMessage, StartIntruderRequest } from '../../shared/messages';
 import type { IntruderAttack, IntruderResult, IntruderResultStatus } from '../../shared/model';
 import { intruderResultId } from '../../shared/model';
@@ -31,7 +32,7 @@ export const MAX_ATTACK_REQUESTS = 50_000;
 export const INTRUDER_PREVIEW_CAP = 64 * 1024;
 const KEEPALIVE_MS = 20_000;
 /** Persist the attack row (counters) at most every this many results; live counts ride on progress messages meanwhile. */
-const PERSIST_EVERY = 25;
+const PERSIST_EVERY = 5;
 /** Worker-pool bounds: a safe range for the number of concurrent sends, and the default a new attack uses. */
 export const MIN_CONCURRENCY = 1;
 export const MAX_CONCURRENCY = 20;
@@ -46,7 +47,7 @@ function clampConcurrency(value: unknown, fallback: number): number {
 
 export interface IntruderServiceDeps {
   repeater: RepeaterService;
-  getSettings: () => Pick<Settings, 'searchMaxBytesPerBody'>;
+  getSettings: () => Pick<Settings, 'searchMaxBytesPerBody'> & Partial<Pick<Settings, 'scope'>>;
   broadcast: (message: PortMessage) => void;
 }
 
@@ -71,6 +72,8 @@ export class IntruderService {
   private readonly deps: IntruderServiceDeps;
   private readonly controllers = new Map<string, Controller>();
   private readonly inFlight = new Set<Promise<void>>();
+  /** The loop promise of each running attack, so a delete can wait for exactly that attack. */
+  private readonly loops = new Map<string, Promise<void>>();
   private keepAlive: ReturnType<typeof setInterval> | undefined;
 
   constructor(deps: IntruderServiceDeps) {
@@ -97,6 +100,12 @@ export class IntruderService {
     // make sure its extraction rule is recorded as a grep-extract column so the chain's tokens flow to the Sequencer.
     const firstSpec = sets[0]?.spec;
     const recursive = isRecursiveGrepSpec(firstSpec) ? firstSpec : undefined;
+    if (sets.slice(1).some(s => isRecursiveGrepSpec(s?.spec))) {
+      throw new Error('Recursive grep can only be used as payload set 1.');
+    }
+    if (recursive && (sets.length !== 1 || req.type !== 'sniper')) {
+      throw new Error('Recursive grep needs a Sniper attack with exactly one payload set.');
+    }
     let total = size.count;
     let capped = size.capped;
     let grepExtract = Array.isArray(req.grepExtract) ? req.grepExtract : [];
@@ -137,10 +146,12 @@ export class IntruderService {
       .catch(error => console.error('intruder: attack loop failed', error))
       .finally(() => {
         this.inFlight.delete(work);
+        this.loops.delete(attack.id);
         this.controllers.delete(attack.id);
         if (!this.inFlight.size) this.stopKeepAlive();
       });
     this.inFlight.add(work);
+    this.loops.set(attack.id, work);
     this.startKeepAlive();
     return attack.id;
   }
@@ -178,6 +189,11 @@ export class IntruderService {
   /** Resolves when every running attack loop has finished (tests, shutdown). */
   async idle(): Promise<void> {
     while (this.inFlight.size) await Promise.all([...this.inFlight]);
+  }
+
+  /** Resolves when the given attack's loop has finished (or at once if it is not running). */
+  async waitFor(attackId: string): Promise<void> {
+    await this.loops.get(attackId);
   }
 
   /** Boot: mark attacks a dead worker left running/paused as stopped, and announce the change. */
@@ -318,6 +334,10 @@ export class IntruderService {
       return { ...base, status: 'failed', error: describeError(error) };
     }
     if (!plan.ok) return { ...base, status: 'blocked', error: plan.blockReason };
+    const { scope } = this.deps.getSettings();
+    if (scope && !inScope(plan.url, scope)) {
+      return { ...base, status: 'blocked', error: 'Out of scope: ' + plan.url + ' matches no include rule or is excluded in Settings → Scope.' };
+    }
 
     const { outcome, startedAt, endedAt } = await this.deps.repeater.runPlan(plan);
     const timeMs = endedAt - startedAt;

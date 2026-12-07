@@ -89,7 +89,7 @@ export class ActiveScanService {
     this.broadcastProgress(state);
 
     const throttleMs = Math.max(0, Math.floor(req.throttleMs ?? DEFAULT_THROTTLE_MS) || 0);
-    const work: Promise<void> = this.run(state, probes, throttleMs)
+    const work: Promise<void> = this.run(state, probes, throttleMs, base)
       .catch(error => console.error('active-scan: scan loop failed', error))
       .finally(() => {
         this.inFlight.delete(work);
@@ -128,9 +128,17 @@ export class ActiveScanService {
     return { method: request.method, url, headers: request.headers, ...(body ? { body } : {}) };
   }
 
-  private async run(state: ScanState, probes: Probe[], throttleMs: number): Promise<void> {
+  private async run(state: ScanState, probes: Probe[], throttleMs: number, base?: ActiveBaseRequest): Promise<void> {
     const { scope } = this.deps.getSettings();
     try {
+      // error-sqli needs a baseline: a DBMS error string already on the unmodified page is not a finding.
+      let baseline: ProbeResponse | undefined;
+      if (base && probes.some(p => p.kind === 'error-sqli')) {
+        try {
+          const baseUrl = new URL(base.url);
+          if (inScope(baseUrl, scope)) baseline = (await this.send(state, base, baseUrl)) ?? undefined;
+        } catch { /* no baseline: findings are reported as before */ }
+      }
       let nextDispatchAt = 0;
       for (const probe of probes) {
         if (state.stopped) break;
@@ -153,7 +161,7 @@ export class ActiveScanService {
           if (at > now) await sleep(at - now);
           if (state.stopped) break;
         }
-        await this.sendProbe(state, probe, probeUrl);
+        await this.sendProbe(state, probe, probeUrl, baseline);
       }
       state.status = state.stopped ? 'stopped' : 'completed';
     } catch (error) {
@@ -164,7 +172,21 @@ export class ActiveScanService {
     }
   }
 
-  private async sendProbe(state: ScanState, probe: Probe, probeUrl: URL): Promise<void> {
+  /** Sends one request through the Repeater path; the response, or null when it was blocked or failed. */
+  private async send(state: ScanState, req: ActiveBaseRequest, url: URL): Promise<ProbeResponse | null> {
+    const headers = removeHeader([...req.headers], 'content-length');
+    const raw = utf8Decode(serializeRequest(buildRawRequest({
+      method: req.method, url, headers,
+      body: req.body ? utf8Encode(req.body) : new Uint8Array(0),
+    })));
+    const plan = await this.deps.repeater.planSendRequest({ tabId: 'active-scan:' + state.id, raw, target: targetForUrl(url) });
+    if (!plan.ok) return null;
+    const { outcome } = await this.deps.repeater.runPlan(plan);
+    if (outcome.status !== 'completed') return null;
+    return this.toProbeResponse(outcome.response.status, outcome.response.headers, outcome.response.body);
+  }
+
+  private async sendProbe(state: ScanState, probe: Probe, probeUrl: URL, baseline?: ProbeResponse): Promise<void> {
     const headers = removeHeader([...probe.request.headers], 'content-length');
     const raw = utf8Decode(serializeRequest(buildRawRequest({
       method: probe.request.method, url: probeUrl, headers,
@@ -191,7 +213,7 @@ export class ActiveScanService {
     }
     this.tally(state, 'sent');
     const response = this.toProbeResponse(outcome.response.status, outcome.response.headers, outcome.response.body);
-    for (const finding of analyzeProbeResponse(probe, response)) {
+    for (const finding of analyzeProbeResponse(probe, response, baseline)) {
       const active: ActiveFinding = { ...finding, kind: probe.kind, method: probe.request.method, url: probe.request.url };
       this.deps.broadcast({ type: 'active-scan-finding', scanId: state.id, finding: active });
     }

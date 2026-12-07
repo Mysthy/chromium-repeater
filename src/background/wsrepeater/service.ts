@@ -31,6 +31,11 @@ export interface WsSocket {
 export interface WsRepeaterDeps {
   getSettings: () => Pick<Settings, 'scope'>;
   broadcast: (message: PortMessage) => void;
+  /**
+   * Whether the user granted the optional host permission for this ws(s):// URL's origin. Defaults to
+   * chrome.permissions.contains on the matching http(s) origin, like the HTTP Repeater; overridden in tests.
+   */
+  hasHostPermission?: (url: string) => Promise<boolean>;
   /** Defaults to the global WebSocket; overridden in tests. */
   createSocket?: (url: string) => WsSocket;
   now?: () => number;
@@ -40,6 +45,13 @@ interface Session {
   row: WsRepeaterSession;
   socket: WsSocket;
   seq: number;
+}
+
+/** ws://h → http://h/*, wss://h → https://h/*: the optional host permission pattern that covers the socket. */
+async function defaultHostPermission(url: string): Promise<boolean> {
+  const u = new URL(url);
+  const scheme = u.protocol === 'wss:' ? 'https:' : 'http:';
+  return chrome.permissions.contains({ origins: [scheme + '//' + u.host + '/*'] });
 }
 
 export class WsRepeaterService {
@@ -55,10 +67,18 @@ export class WsRepeaterService {
     this.createSocket = deps.createSocket ?? ((url: string) => new WebSocket(url) as unknown as WsSocket);
   }
 
-  /** Open a new session to `url`. Throws (with a user-facing message) on a bad URL, out-of-scope host, or too many open sessions. */
-  open(url: string): { sessionId: string } {
+  /**
+   * Open a new session to `url`. Throws (with a user-facing message) on a bad URL, out-of-scope host, a host the user
+   * has not granted access to, or too many open sessions.
+   */
+  async open(url: string): Promise<{ sessionId: string }> {
     if (!isValidWsUrl(url)) throw new Error('Enter a ws:// or wss:// URL.');
     if (!inScope(url, this.deps.getSettings().scope)) throw new Error('This URL is out of scope.');
+    if (this.activeCount() >= MAX_WS_SESSIONS) throw new Error('Too many open WebSocket sessions.');
+    const granted = await (this.deps.hasHostPermission ?? defaultHostPermission)(url).catch(() => false);
+    if (!granted) {
+      throw new Error('Grant this site access first (Repeater asks for host permission per origin); the WebSocket was not opened.');
+    }
     if (this.activeCount() >= MAX_WS_SESSIONS) throw new Error('Too many open WebSocket sessions.');
 
     const id = crypto.randomUUID();
@@ -74,9 +94,11 @@ export class WsRepeaterService {
     socket.onmessage = (event) => this.onMessage(session, event.data);
     socket.onerror = () => {
       if (row.status !== 'closed') { row.status = 'failed'; row.lastError = 'WebSocket error'; row.endedAt = this.now(); this.changed(); }
+      this.stopKeepAliveIfIdle();
     };
     socket.onclose = () => {
       if (row.status !== 'failed') { row.status = 'closed'; row.endedAt = this.now(); }
+      this.stopKeepAliveIfIdle();
       this.changed();
     };
 
@@ -107,6 +129,15 @@ export class WsRepeaterService {
     if (session.row.status !== 'failed') { session.row.status = 'closed'; session.row.endedAt = this.now(); }
     this.stopKeepAliveIfIdle();
     this.changed();
+  }
+
+  /** History clear: forget the frame logs of every session that is no longer connecting/open. */
+  clearClosed(): void {
+    let removed = false;
+    for (const [id, s] of this.sessions) {
+      if (s.row.status !== 'connecting' && s.row.status !== 'open') { this.sessions.delete(id); removed = true; }
+    }
+    if (removed) this.changed();
   }
 
   /** JSON-safe snapshot of every session (newest activity last), with a copy of each frame log. */

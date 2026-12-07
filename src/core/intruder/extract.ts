@@ -4,6 +4,7 @@
  * a CSRF token or an error id). The caller passes already-decoded text, sliced to a byte/character budget, so this
  * module never touches bodies, bytes or chrome.*.
  */
+import { guardedRegex } from '../regex-guard';
 
 export interface GrepMatchRule {
   id: string;
@@ -61,9 +62,5 @@ function extractBetween(text: string, start: string, end: string): string | null
 }
 
 function compile(pattern: string, caseSensitive?: boolean): RegExp | null {
-  try {
-    return new RegExp(pattern, caseSensitive ? '' : 'i');
-  } catch {
-    return null;
-  }
+  return guardedRegex(pattern, caseSensitive ? '' : 'i');
 }

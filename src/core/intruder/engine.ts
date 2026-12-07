@@ -9,6 +9,7 @@
 import { assignments, buildRequest, type AttackPlan } from './attack';
 import { buildSet, type AttackConfig } from './config';
 import type { MarkedRequest } from './markers';
+import { syncContentLength } from '../http/content-length';
 import { applyRules, type ProcessingRule } from './processing';
 import type { PayloadSet } from './payloads';
 
@@ -69,7 +70,10 @@ export function* generate(config: AttackConfig, skipToken: string): Generator<Ge
   }
 }
 
-/** The raw request for a non-skipped item: the clean template with the processed payloads spliced in. */
+/**
+ * The raw request for a non-skipped item: the clean template with the processed payloads spliced in. A single
+ * Content-Length header is recomputed so a payload of a different length is not refused by the send planner.
+ */
 export function renderRaw(marked: MarkedRequest, processed: string[]): string {
-  return buildRequest(marked, processed);
+  return syncContentLength(buildRequest(marked, processed));
 }

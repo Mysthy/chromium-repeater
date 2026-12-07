@@ -127,6 +127,15 @@ async function withDb<T>(run: (db: Database) => Promise<T>): Promise<T> {
 }
 export const getExchange = (id: string) => withDb(db => db.get('exchanges', id));
 export const getBody = (id: string) => withDb(db => db.get('bodies', id));
+/** Reads many bodies in ONE readonly transaction (instead of one transaction per body). Missing ids are skipped. */
+export function getBodies(ids: readonly string[]) {
+  return withDb(async db => {
+    const tx = db.transaction('bodies');
+    const records = await Promise.all(ids.map(id => tx.store.get(id)));
+    await tx.done;
+    return new Map(records.flatMap((r, i) => (r ? [[ids[i], r] as const] : [])));
+  });
+}
 
 export interface CapturedResponseSnapshot {
   exchange: Exchange;
@@ -184,7 +193,8 @@ export function listAllExchangeSummaries(cap = 50_000): Promise<ExchangeSummary[
     const tx = db.transaction('exchanges');
     let cursor = await tx.store.index('by-startedAt').openCursor(null, 'prev');
     while (cursor && out.length < cap) {
-      out.push(toSummary(cursor.value));
+      // capture-gap markers (url '') are not traffic and would show up as a fake "(unknown)" host.
+      if (cursor.value.kind === 'exchange') out.push(toSummary(cursor.value));
       cursor = await cursor.continue();
     }
     await tx.done;
@@ -236,7 +246,21 @@ export function listWebSocketFrames(id: string, before?: number, limit = 100) {
 export const listRepeaterTabs = () => withDb(db => db.getAllFromIndex('repeaterTabs', 'by-order'));
 export const listRunsForTab = (tabId: string) => withDb(db => db.getAllFromIndex('repeaterRuns', 'by-tab', tabId));
 export const putRepeaterTab = (tab: RepeaterTab) => withDb(db => db.put('repeaterTabs', tab));
-export const deleteRepeaterTab = (id: string) => withDb(db => db.delete('repeaterTabs', id));
+/** Deletes a Repeater tab AND every run recorded for it (runs hold unredacted credentials and response bodies). */
+export function deleteRepeaterTab(id: string): Promise<void> {
+  return withDb(async db => {
+    const tx = db.transaction(['repeaterTabs', 'repeaterRuns'], 'readwrite');
+    const work = (async () => {
+      await tx.objectStore('repeaterTabs').delete(id);
+      let cursor = await tx.objectStore('repeaterRuns').index('by-tab').openCursor(id);
+      while (cursor) {
+        await cursor.delete();
+        cursor = await cursor.continue();
+      }
+    })();
+    await Promise.all([work, tx.done]);
+  });
+}
 
 export function listExchangesPage({ beforeStartedAt, beforeId, limit }: {
   beforeStartedAt?: number; beforeId?: string; limit: number;

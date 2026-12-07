@@ -37,17 +37,17 @@ test('asymmetric sign/verify round-trips for RS/PS/ES from PEM', async () => {
     const { priv, pub } = await keyPair(gen);
     const token = await signJwt({ header: { typ: 'JWT' }, payload: { sub: 'x', n: 1 }, alg, privateKey: priv });
     assert.equal(decodeJwt(token).alg, alg, alg);
-    assert.equal(await verifyJwt(token, pub), true, `${alg} should verify`);
+    assert.equal(await verifyJwt(token, pub, alg), true, `${alg} should verify`);
 
     const tampered = token.replace(/\.[^.]+$/, '.' + 'A'.repeat(10));
-    assert.equal(await verifyJwt(tampered, pub).catch(() => false), false, `${alg} tampered must fail`);
+    assert.equal(await verifyJwt(tampered, pub, alg).catch(() => false), false, `${alg} tampered must fail`);
   }
 });
 
 test('a JWK private key signs just like its PEM', async () => {
   const { jwk, pub } = await keyPair(RSA('SHA-256'));
   const token = await signJwt({ header: { typ: 'JWT' }, payload: { sub: 'jwk' }, alg: 'RS256', privateKey: jwk });
-  assert.equal(await verifyJwt(token, pub), true);
+  assert.equal(await verifyJwt(token, pub, 'RS256'), true);
 });
 
 test('signJwt rejects an asymmetric alg with no key', async () => {
@@ -61,7 +61,7 @@ test('embedded-JWK forgery self-signs and verifies against its own header jwk', 
   assert.equal(jwk.kid, 'attacker');
 
   const token = await signJwt({ header: forged.header, payload: { admin: true }, alg: 'RS256', privateKey: forged.privateKeyPem });
-  assert.equal(await verifyJwt(token, JSON.stringify(jwk)), true);
+  assert.equal(await verifyJwt(token, JSON.stringify(jwk), 'RS256'), true);
   assert.equal((decodeJwt(token).header as { jwk?: unknown }).jwk !== undefined, true);
 });
 
@@ -69,5 +69,8 @@ test('alg-confusion token (HS256 keyed with the public PEM) verifies as HMAC', a
   const { pub } = await keyPair(RSA('SHA-256'));
   const token = await signJwt({ header: { typ: 'JWT' }, payload: { admin: true }, alg: 'HS256', secret: pub });
   assert.equal(decodeJwt(token).alg, 'HS256');
-  assert.equal(await verifyJwt(token, pub), true); // server using the public key as an HMAC secret is fooled
+  // A server that trusts the token's alg and uses the public key as an HMAC secret is fooled...
+  assert.equal(await verifyJwt(token, pub, 'HS256'), true);
+  // ...but a verifier that expects RS256 rejects the confused token (CWE-347).
+  assert.equal(await verifyJwt(token, pub, 'RS256'), false);
 });

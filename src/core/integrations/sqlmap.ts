@@ -50,8 +50,23 @@ const DROPPED_HEADERS = new Set(['host', 'content-length', 'cookie']);
  * The `-r` request-file form carries no quoting at all and is the robust choice on native Windows shells.
  */
 export function shellQuote(value: string): string {
+  // Control bytes (CR, LF, ESC, Ctrl-C, ...) inside plain single quotes reach the terminal verbatim on paste and can
+  // run or rewrite commands (paste-jacking). ANSI-C quoting ($'...') spells every one of them as an inert escape.
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(value)) {
+    // eslint-disable-next-line no-control-regex
+    const escaped = value.replace(/[\\'\x00-\x1f\x7f]/g, ch => {
+      if (ch === '\\') return '\\\\';
+      if (ch === "'") return "\\'";
+      return '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0');
+    });
+    return `$'${escaped}'`;
+  }
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
+
+/** RFC 9110 token: the only shape a method may take on the command line. */
+const METHOD_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 function joinCookies(headers: readonly Header[]): string | null {
   const values = getHeaders(headers as Header[], 'cookie').map(v => v.trim()).filter(v => v.length > 0);
@@ -69,7 +84,9 @@ export function buildSqlmapCommand(src: SqlmapSource, opts: SqlmapCommandOptions
   const method = (src.method || 'GET').trim().toUpperCase() || 'GET';
   const parts: string[] = ['sqlmap', '-u', shellQuote(src.url)];
 
-  if (method !== 'GET') parts.push(`--method=${method}`);
+  if (!METHOD_TOKEN.test(method)) throw new Error(`Invalid HTTP method: ${JSON.stringify(method)}`);
+  // A token may still hold shell metacharacters ($ & | ` '): quote anything beyond plain letters/digits/-/_.
+  if (method !== 'GET') parts.push(`--method=${/^[A-Za-z0-9_-]+$/.test(method) ? method : shellQuote(method)}`);
 
   let bodyOmitted = false;
   let dataIncluded = false;
@@ -106,6 +123,7 @@ export function buildSqlmapRequestFile(src: SqlmapSource): string {
     url: src.url,
     headers: src.headers.slice(),
     body: src.body,
+    keepHost: true,
   });
   return utf8Decode(serializeRequest(req));
 }

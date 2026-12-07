@@ -4,6 +4,7 @@
  * Everything here is synchronous and deterministic. Hashing needs crypto.subtle, so it is a separate async helper
  * (hashPayload) rather than a rule, keeping this module chrome-free and unit-testable.
  */
+import { unsafeRegexReason } from '../regex-guard';
 import { base64Decode, base64Encode, utf8Decode, utf8Encode } from '../bytes';
 
 export type ProcessingRule =
@@ -41,6 +42,8 @@ export function applyRules(payload: string, rules: readonly ProcessingRule[]): s
 /** A regex built from user text; an invalid pattern is treated as a literal so a bad rule never throws mid-attack. */
 function safeRegex(pattern: string, flags?: string): RegExp {
   try {
+    // A ReDoS-prone pattern is treated as a literal, like an invalid one.
+    if (unsafeRegexReason(pattern)) throw new Error('unsafe');
     return new RegExp(pattern, flags);
   } catch {
     return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);

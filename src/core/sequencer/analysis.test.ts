@@ -54,3 +54,9 @@ test('bit stats count every bit and runs stay within sane bounds', () => {
   assert.ok(r.bits.observedRuns >= 1 && r.bits.observedRuns <= 16);
   assert.ok(r.bits.expectedRuns > 0);
 });
+
+test('analyzeTokens handles very large samples without overflowing the stack', () => {
+  const tokens = Array.from({ length: 200_000 }, (_, i) => 'tok' + i);
+  const report = analyzeTokens(tokens);
+  assert.equal(report.total, 200_000);
+});

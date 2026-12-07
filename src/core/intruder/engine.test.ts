@@ -83,3 +83,10 @@ test('generate yields nothing without positions or sets', () => {
   const noSet: AttackConfig = { marked: marked(`${S}a${S}`), type: 'sniper', sets: [] };
   assert.equal([...generate(noSet, TOKEN)].length, 0);
 });
+
+test('renderRaw recomputes Content-Length for payloads of a different length', () => {
+  const m = marked(`POST /login HTTP/1.1\r\nHost: a.test\r\nContent-Length: 10\r\n\r\npass=${S}secret${S}`);
+  const raw = renderRaw(m, ['a-much-longer-password']);
+  assert.match(raw, /Content-Length: 27\r\n/);
+  assert.ok(raw.endsWith('pass=a-much-longer-password'));
+});

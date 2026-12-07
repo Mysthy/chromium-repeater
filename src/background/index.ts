@@ -111,6 +111,10 @@ export function startBackground(): BackgroundContext {
       return manager.start(request.tabId, request.mode ?? 'cdp', { webSocketMode: request.webSocketMode });
     },
     async 'capture/stop'(request) {
+      // An extension-initiated detach fires no onDetach: release the tab's paused requests and forget its intercept
+      // state here, or re-enabling intercept later finds a stale "enabled" tab.
+      try { await intercept?.disable(request.tabId); } catch { /* best effort */ }
+      intercept?.closeTab(request.tabId);
       await manager.stop(request.tabId);
       return { ok: true };
     },
@@ -119,6 +123,7 @@ export function startBackground(): BackgroundContext {
     },
     async 'history/clear'() {
       await manager.clearHistory();
+      wsrepeater.clearClosed();
       return { ok: true };
     },
     async 'settings/changed'() {
@@ -151,7 +156,7 @@ export function startBackground(): BackgroundContext {
     },
     async 'intruder/delete'(request) {
       intruder.stop(request.attackId);
-      await intruder.idle();
+      await intruder.waitFor(request.attackId);
       await deleteIntruderAttack(request.attackId);
       return { ok: true };
     },
@@ -203,7 +208,7 @@ export function startBackground(): BackgroundContext {
     },
     async 'wsrepeater/open'(request) {
       try {
-        return { ok: true, ...wsrepeater.open(request.url) };
+        return { ok: true, ...(await wsrepeater.open(request.url)) };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       }

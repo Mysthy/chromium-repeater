@@ -3,11 +3,12 @@ import { beforeEach, test } from 'vitest';
 import { base64Encode, utf8Decode, utf8Encode } from '../../core/bytes';
 import type { MatchReplaceRule } from '../../core/intercept/rules';
 import type { PortMessage } from '../../shared/messages';
+import type { Scope } from '../../core/scope';
 import { InterceptService, type InterceptCdp } from './service';
 
 interface SentCommand { target: { tabId: number; sessionId?: string }; method: string; params?: Record<string, unknown> }
 
-function harness(opts: { captured?: Set<number>; rules?: MatchReplaceRule[]; responseBody?: string } = {}) {
+function harness(opts: { captured?: Set<number>; rules?: MatchReplaceRule[]; responseBody?: string; scope?: Scope; maxBodyBytes?: number } = {}) {
   const captured = opts.captured ?? new Set([1]);
   const matchReplaceRules = opts.rules ?? [];
   const sent: SentCommand[] = [];
@@ -27,7 +28,8 @@ function harness(opts: { captured?: Set<number>; rules?: MatchReplaceRule[]; res
       return undefined;
     },
     broadcast: m => messages.push(m),
-    getSettings: () => ({ matchReplaceRules }),
+    getSettings: () => ({ matchReplaceRules, ...(opts.scope ? { scope: opts.scope } : {}),
+      ...(opts.maxBodyBytes ? { maxBodyBytes: opts.maxBodyBytes } : {}) }),
     now: () => 1000,
   });
   const pause = (id: string, over: Record<string, unknown> = {}) => service.onFetchEvent(1, 'sess', 'Fetch.requestPaused', {
@@ -219,7 +221,7 @@ test('a disabled request rule is ignored and the request pauses manually', async
   assert.equal(hb.service.state().pending.length, 1);
 });
 
-test('a matching response status rule fulfills silently without reading the body', async () => {
+test('a matching response status rule continues the response (keeping its body) without reading it', async () => {
   const hb = harness({ rules: [{ id: 's', enabled: true, phase: 'response', part: 'status', match: '200', replace: '403' }] });
   await hb.service.enable(1);
   hb.pauseResponse('r1');
@@ -228,8 +230,50 @@ test('a matching response status rule fulfills silently without reading the body
   assert.ok(!hb.messages.some(m => m.type === 'intercept-paused'));
   assert.ok(!hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
   const last = hb.sent.at(-1)!;
-  assert.equal(last.method, 'Fetch.fulfillRequest');
+  // fulfillRequest without a body would synthesize an empty response; continueResponse keeps the server's body.
+  assert.equal(last.method, 'Fetch.continueResponse');
   assert.equal(last.params!.responseCode, 403);
+  assert.equal(last.params!.body, undefined);
+});
+
+test('a response body rule never decodes a binary response; it passes through untouched', async () => {
+  const hb = harness({ rules: [{ id: 'b', enabled: true, phase: 'response', part: 'body', match: 'x', replace: 'y' }] });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1', { responseHeaders: [{ name: 'Content-Type', value: 'image/png' }] });
+  await flush();
+  assert.ok(!hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
+  assert.ok(!hb.sent.some(s => s.method === 'Fetch.fulfillRequest'));
+});
+
+test('a response body rule skips a body declared larger than the cap', async () => {
+  const hb = harness({ maxBodyBytes: 10, rules: [{ id: 'b', enabled: true, phase: 'response', part: 'body', match: 'o', replace: '0' }] });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1', { responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }, { name: 'Content-Length', value: '999999' }] });
+  await flush();
+  assert.ok(!hb.sent.some(s => s.method === 'Fetch.getResponseBody'));
+});
+
+test('a rewritten response body drops the stale Content-Length header', async () => {
+  const hb = harness({ rules: [{ id: 'b', enabled: true, phase: 'response', part: 'body', match: 'original', replace: 'much-longer-patched' }] });
+  await hb.service.enable(1);
+  hb.pauseResponse('r1', { responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }, { name: 'Content-Length', value: '13' }] });
+  await flush();
+  const last = hb.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.fulfillRequest');
+  assert.ok(!(last.params!.responseHeaders as { name: string }[]).some(h => /content-length/i.test(h.name)));
+});
+
+test('out-of-scope traffic is never paused or rewritten', async () => {
+  const hb = harness({
+    scope: { include: [{ enabled: true, protocol: 'https', host: 'owned.test' }], exclude: [] },
+    rules: [{ id: 'h', enabled: true, phase: 'request', part: 'header', match: '', replace: 'Authorization: Bearer secret' }],
+  });
+  await hb.service.enable(1);
+  hb.pause('r1'); // https://example.com/a is outside the scope
+  assert.equal(hb.service.state().pending.length, 0);
+  const last = hb.sent.at(-1)!;
+  assert.equal(last.method, 'Fetch.continueRequest');
+  assert.deepEqual(last.params, { requestId: 'r1' });
 });
 
 test('a matching response body rule reads the body, rewrites it and fulfills', async () => {

@@ -162,6 +162,10 @@ export class RawTransportBridge {
           finish({ ok: false, reason: 'error', error: 'Malformed response from the native host.' });
           return;
         }
+        if ((raw as { id?: unknown }).id !== message.id) {
+          finish({ ok: false, reason: 'error', error: 'The native host answered a different request id.' });
+          return;
+        }
         try {
           const decoded = decodeRawResponse(raw);
           finish({ ok: true, rawBase64: raw.rawBase64!, ...(decoded.timing ? { timing: decoded.timing } : {}) });

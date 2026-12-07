@@ -75,3 +75,25 @@ test('smartDecode peels one recognizable layer and returns null when nothing fit
   assert.equal((await smartDecode(utf8Encode('aGVsbG8=')))?.codec, 'base64');
   assert.equal(await smartDecode(utf8Encode('plain text here')), null);
 });
+
+test('a hash step stored with direction "decode" still hashes (one-way codecs ignore direction)', async () => {
+  const [stage] = await runPipeline(utf8Encode('abc'), [{ codec: 'sha256', direction: 'decode' }]);
+  assert.equal(stage!.error, undefined);
+  assert.equal(text(stage!.bytes), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('gzip decode refuses output beyond MAX_DECODED_BYTES (decompression bomb)', async () => {
+  const { MAX_DECODED_BYTES } = await import('./transforms');
+  const bomb = await getCodec('gzip')!.encode(new Uint8Array(MAX_DECODED_BYTES + 1024));
+  assert.ok(bomb.length < 100_000);
+  const [stage] = await runPipeline(bomb, [{ codec: 'gzip', direction: 'decode' }]);
+  assert.equal(stage!.bytes, null);
+  assert.match(stage!.error ?? '', /exceeds/);
+});
+
+test('smartDecode prefers hex over base64url and does not turn plain words into binary garbage', async () => {
+  const hex = await smartDecode(utf8Encode('48656c6c6f'));
+  assert.equal(hex?.codec, 'hex');
+  assert.equal(text(hex!.bytes), 'Hello');
+  assert.equal(await smartDecode(utf8Encode('admin123')), null);
+});

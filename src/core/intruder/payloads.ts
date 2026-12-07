@@ -42,6 +42,9 @@ export interface NumberSpec {
   /** Zero-pad the formatted digits to at least this width. */
   minWidth?: number;
 }
+/** Zero-padding width cap: an untrusted minWidth must not allocate huge strings per payload. */
+export const MAX_MIN_WIDTH = 64;
+
 /** An arithmetic sequence from `from` toward `to` (inclusive) by `step`, formatted as decimal or hex. */
 export function numberSet(spec: NumberSpec): PayloadSet {
   const step = spec.step && spec.step !== 0 ? Math.abs(spec.step) : 1;
@@ -51,7 +54,8 @@ export function numberSet(spec: NumberSpec): PayloadSet {
   const count = clampCount(raw);
   const format = (n: number): string => {
     const digits = spec.format === 'hex' ? Math.abs(n).toString(16) : Math.abs(n).toString(10);
-    const padded = spec.minWidth ? digits.padStart(spec.minWidth, '0') : digits;
+    const width = Math.min(MAX_MIN_WIDTH, Math.max(0, Math.floor(Number(spec.minWidth) || 0)));
+    const padded = width ? digits.padStart(width, '0') : digits;
     return (n < 0 ? '-' : '') + padded;
   };
   return {

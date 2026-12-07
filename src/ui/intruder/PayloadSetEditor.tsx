@@ -91,7 +91,9 @@ export function PayloadSetEditor({ index, set, showIndex, onChange }: PayloadSet
           <option value="numbers">{t('intruder.set.numbers')}</option>
           <option value="null">{t('intruder.set.null')}</option>
           <option value="brute">{t('intruder.set.brute')}</option>
-          <option value="recursive-grep">{t('intruder.set.recursive')}</option>
+          {((index === 0 && !showIndex) || set.kind === 'recursive-grep') && (
+            <option value="recursive-grep">{t('intruder.set.recursive')}</option>
+          )}
         </select>
       </div>
 

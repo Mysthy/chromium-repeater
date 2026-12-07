@@ -116,6 +116,9 @@ export class CdpSource {
       // After a service worker restart the attachment may still be ours. A command only succeeds if it is.
       if (!/already attached/i.test(errorMessage(error))) throw error;
       try { await chrome.debugger.sendCommand({ tabId }, 'Network.enable', enableParams); } catch { throw error; }
+      // The previous worker may have left Fetch interception on; requests paused for it would never be resumed by
+      // this one. Fetch.disable releases them and leaves the new session with fetch === false, as it believes.
+      try { await chrome.debugger.sendCommand({ tabId }, 'Fetch.disable'); } catch { /* not enabled */ }
     }
     try {
       await chrome.debugger.sendCommand({ tabId }, 'Network.enable', enableParams);

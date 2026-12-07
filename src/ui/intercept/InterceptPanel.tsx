@@ -32,7 +32,7 @@ export function InterceptPanel() {
   const editedRef = useRef(new Map<string, string>());
   const [, force] = useState(0);
   // Response pauses carry only the head until opened; the body is fetched lazily and the full raw cached here.
-  const [respRaw, setRespRaw] = useState<{ id: string; raw: string } | null>(null);
+  const [respRaw, setRespRaw] = useState<{ id: string; raw: string; ok: boolean; error?: string } | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
 
   const enabledOf = useMemo(() => new Map(tabs.map(s => [s.tabId, s.enabled])), [tabs]);
@@ -51,8 +51,12 @@ export function InterceptPanel() {
     let cancelled = false;
     setLoadingBody(true);
     void interceptControl.responseBody(sel.tabId, sel.id)
-      .then(res => { if (!cancelled) { setRespRaw({ id: sel.id, raw: res.ok ? res.raw : sel.raw }); setLoadingBody(false); } })
-      .catch(() => { if (!cancelled) { setRespRaw({ id: sel.id, raw: sel.raw }); setLoadingBody(false); } });
+      .then(res => {
+        if (cancelled) return;
+        setRespRaw(res.ok ? { id: sel.id, raw: res.raw, ok: true } : { id: sel.id, raw: sel.raw, ok: false, error: res.error });
+        setLoadingBody(false);
+      })
+      .catch(e => { if (!cancelled) { setRespRaw({ id: sel.id, raw: sel.raw, ok: false, error: String(e) }); setLoadingBody(false); } });
     return () => { cancelled = true; };
   }, [selectedId, pending, respRaw]);
 
@@ -69,6 +73,11 @@ export function InterceptPanel() {
     const base = r.phase === 'response' && respRaw?.id === r.id ? respRaw.raw : r.raw;
     const edited = editedRef.current.get(r.id);
     const changed = edited !== undefined && edited !== base;
+    if (r.phase === 'response' && changed && !(respRaw?.id === r.id && respRaw.ok)) {
+      // Without the full body an edited response would be fulfilled with an empty one.
+      setError(t('intercept.bodyNotEditable'));
+      return;
+    }
     run(interceptControl.forward(r.tabId, r.id, changed ? edited : undefined));
     editedRef.current.delete(r.id);
   };
@@ -146,17 +155,18 @@ export function InterceptPanel() {
                   : t('intercept.editor.label', { method: selected.method, url: selected.url })}
               </span>
               <div className="intercept-actions">
-                <button type="button" className="btn btn-primary" onClick={() => forward(selected)}>{t('intercept.forward')}</button>
+                <button type="button" className="btn btn-primary" disabled={isResponse && !bodyLoaded} onClick={() => forward(selected)}>{t('intercept.forward')}</button>
                 <button type="button" className="btn btn-danger" onClick={() => drop(selected)}>{t('intercept.drop')}</button>
               </div>
             </div>
             {isResponse && loadingBody && !bodyLoaded && <p className="intercept-note">{t('intercept.loadingBody')}</p>}
+            {isResponse && bodyLoaded && !respRaw!.ok && <p className="intercept-note">{respRaw!.error ?? t('intercept.bodyNotEditable')}</p>}
             <RequestEditor
               key={`${selected.id}:${bodyLoaded ? 'body' : 'head'}`}
               initialRaw={editorRaw}
               label={isResponse ? t('intercept.editor.responseAria') : t('intercept.editor.aria')}
               onChange={raw => { editedRef.current.set(selected.id, raw); force(n => n + 1); }}
-              onSubmit={() => forward(selected)}
+              onSubmit={() => { if (!isResponse || bodyLoaded) forward(selected); }}
             />
             {error && <p className="intercept-error" role="alert">{error}</p>}
           </>

@@ -32,6 +32,13 @@ export interface CollaboratorDeps {
   now?: () => number;
 }
 
+/** A [0, 1) float from the CSPRNG: OOB payload ids must not be predictable once a real provider is wired in. */
+function cryptoRandom(): number {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] / 0x1_0000_0000;
+}
+
 export class CollaboratorService {
   private readonly deps: CollaboratorDeps;
   private readonly provider: CollaboratorProvider;
@@ -43,7 +50,7 @@ export class CollaboratorService {
   constructor(deps: CollaboratorDeps) {
     this.deps = deps;
     this.provider = deps.provider ?? new OfflineCollaboratorProvider();
-    this.rng = deps.rng ?? Math.random;
+    this.rng = deps.rng ?? cryptoRandom;
     this.now = deps.now ?? Date.now;
   }
 

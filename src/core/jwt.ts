@@ -1,4 +1,5 @@
 import { base64Decode, base64Encode, utf8Decode, utf8Encode } from './bytes';
+import { syncContentLength } from './http/content-length';
 
 export type HmacAlg = 'HS256' | 'HS384' | 'HS512';
 export type AsymmetricAlg =
@@ -269,31 +270,11 @@ export function extractJwtTimestamps(payload: Record<string, unknown>, nowSec = 
   };
 }
 
-function updateContentLengthHeader(raw: string): string {
-  const sep = raw.includes('\r\n') ? '\r\n' : '\n';
-  const splitIdx = raw.indexOf(sep + sep);
-  if (splitIdx < 0) return raw;
-  const head = raw.slice(0, splitIdx);
-  const body = raw.slice(splitIdx + sep.length * 2);
-  const byteLen = utf8Encode(body).length;
-  const lines = head.split(sep);
-  let changed = false;
-  const nextLines = lines.map((line, i) => {
-    if (i === 0) return line;
-    if (/^content-length\s*:/i.test(line)) {
-      changed = true;
-      return `${line.slice(0, line.indexOf(':') + 1)} ${byteLen}`;
-    }
-    return line;
-  });
-  return changed ? `${nextLines.join(sep)}${sep}${sep}${body}` : raw;
-}
-
 export function replaceJwtSpan(raw: string, start: number, end: number, nextToken: string): string {
   if (/[\r\n\0]/.test(nextToken)) throw new Error('Invalid JWT token characters');
   const bodyOffset = findBodyOffset(raw);
   const nextRaw = raw.slice(0, start) + nextToken + raw.slice(end);
-  return start >= bodyOffset ? updateContentLengthHeader(nextRaw) : nextRaw;
+  return start >= bodyOffset ? syncContentLength(nextRaw) : nextRaw;
 }
 
 function escapeRegExp(text: string): string {
@@ -339,11 +320,16 @@ export function injectJwtIntoRequest(raw: string, token: string, target: JwtInje
 }
 
 /**
- * Verifies a token's signature. For HMAC algs `key` is the shared secret (set `secretIsBase64`); for RS/PS/ES it is
- * the public key as PEM (SPKI) or JWK. Throws for `alg: none`/`keep` or an unknown algorithm.
+ * Verifies a token's signature against the algorithm the VERIFIER expects (never the token's own `alg` alone, or an
+ * HS256 token keyed with a public RSA PEM would pass as valid: CWE-347 algorithm confusion). A token whose header
+ * `alg` differs from `expectedAlg` is rejected. For HMAC algs `key` is the shared secret (set `secretIsBase64`); for
+ * RS/PS/ES it is the public key as PEM (SPKI) or JWK. Throws for `alg: none`/`keep` or an unknown algorithm.
  */
-export async function verifyJwt(token: string, key: string, secretIsBase64 = false): Promise<boolean> {
+export async function verifyJwt(token: string, key: string, expectedAlg: string, secretIsBase64 = false): Promise<boolean> {
   const dec = decodeJwt(token);
+  const expectedOk = expectedAlg === 'HS256' || expectedAlg === 'HS384' || expectedAlg === 'HS512' || isAsymmetricAlg(expectedAlg);
+  if (!expectedOk) throw new Error(`Cannot verify alg: ${expectedAlg || 'none'} (choose the algorithm the server expects)`);
+  if (dec.alg !== expectedAlg) return false;
   if (dec.alg === 'HS256' || dec.alg === 'HS384' || dec.alg === 'HS512') {
     return verifyJwtHmac(token, key, secretIsBase64);
   }

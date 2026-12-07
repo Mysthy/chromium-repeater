@@ -3,7 +3,9 @@ import { utf8Decode } from '../../core/bytes';
 import { scanExchange, compareSeverity, type Finding, type Severity } from '../../core/scanner/passive';
 import type { ActiveFinding } from '../../core/scanner/active';
 import type { RepeaterTarget } from '../../shared/model';
-import { getBody, listAllExchanges } from '../../shared/db';
+import { getBodies, listAllExchanges } from '../../shared/db';
+import { inScope } from '../../core/scope';
+import { loadSettings } from '../lib/settings';
 import { connectHistoryPort, sendMessage } from '../lib/runtime';
 import { useI18n, type MessageKey } from '../i18n';
 import '../styles/scanner.css';
@@ -49,14 +51,20 @@ export function IssuesView() {
     setLoading(true);
     setError(null);
     try {
-      const exchanges = await listAllExchanges();
+      const [all, settings] = await Promise.all([listAllExchanges(), loadSettings()]);
+      // Passive findings are reported for in-scope traffic only (an empty scope includes everything).
+      const exchanges = all.filter(ex => { try { return inScope(ex.url, settings.scope); } catch { return false; } });
+      const mimeOf = (ex: (typeof exchanges)[number]) => ex.mimeType ?? ex.responseBody.mimeType ?? '';
+      const bodyIds = exchanges.flatMap(ex => (ex.responseBody.state === 'captured' && ex.responseBody.bodyId
+        && TEXTY.test(mimeOf(ex)) ? [ex.responseBody.bodyId] : []));
+      const bodies = await getBodies(bodyIds);
       const found: Row[] = [];
       for (const ex of exchanges) {
         let responseBody: string | undefined;
         const body = ex.responseBody;
-        const mime = ex.mimeType ?? body.mimeType ?? '';
+        const mime = mimeOf(ex);
         if (body.state === 'captured' && body.bodyId && TEXTY.test(mime)) {
-          const record = await getBody(body.bodyId);
+          const record = bodies.get(body.bodyId);
           if (record) responseBody = utf8Decode(record.data.subarray(0, MAX_BODY_BYTES));
         }
         const findings = scanExchange({
@@ -97,6 +105,8 @@ export function IssuesView() {
         setActiveFindings(prev => [...prev, message.finding]);
       }
     },
+    // A reconnect means the service worker restarted: a scan that was running died with it.
+    onReconnect: () => setProgress(p => (p && p.status === 'running' ? { ...p, status: 'stopped' } : p)),
   }), []);
 
   const scanning = progress?.status === 'running';

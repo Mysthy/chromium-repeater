@@ -107,6 +107,9 @@ function hexDecode(bytes: Uint8Array): Uint8Array {
 }
 
 // --- gzip / deflate via Web Streams ---
+/** Hard ceiling on any (de)compressed output: a few KB of crafted gzip can otherwise expand to gigabytes. */
+export const MAX_DECODED_BYTES = 16 * 1024 * 1024;
+
 async function streamThrough(
   bytes: Uint8Array,
   stream: { readable: ReadableStream<Uint8Array>; writable: WritableStream<BufferSource> },
@@ -119,7 +122,14 @@ async function streamThrough(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) { chunks.push(value); total += value.length; }
+    if (value) {
+      total += value.length;
+      if (total > MAX_DECODED_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`Output exceeds ${MAX_DECODED_BYTES / (1024 * 1024)} MiB (possible decompression bomb)`);
+      }
+      chunks.push(value);
+    }
   }
   const out = new Uint8Array(total);
   let at = 0;
@@ -182,7 +192,9 @@ export async function runPipeline(input: Uint8Array, steps: readonly PipelineSte
     const codec = BY_ID.get(step.codec);
     if (!codec) { results.push({ step, bytes: null, error: `unknown codec ${step.codec}` }); current = null; continue; }
     try {
-      const out: Uint8Array = await (step.direction === 'encode' ? codec.encode(current) : codec.decode(current));
+      // One-way codecs (hashes) only encode, whatever direction a stale UI step carries.
+      const direction: Direction = codec.oneWay ? 'encode' : step.direction;
+      const out: Uint8Array = await (direction === 'encode' ? codec.encode(current) : codec.decode(current));
       results.push({ step, bytes: out });
       current = out;
     } catch (error) {
@@ -194,10 +206,29 @@ export async function runPipeline(input: Uint8Array, steps: readonly PipelineSte
   return results;
 }
 
-const SMART_ORDER: readonly CodecId[] = ['url', 'html', 'base64url', 'base64', 'hex', 'gzip'];
+// hex before the base64 family: a hex string is also valid base64 / base64url and would decode to garbage.
+const SMART_ORDER: readonly CodecId[] = ['url', 'html', 'hex', 'base64', 'base64url', 'gzip'];
 const looksLikeBase64 = (text: string): boolean => /^[A-Za-z0-9+/\s]+={0,2}$/.test(text) && text.replace(/\s/g, '').length >= 4;
 const looksLikeBase64Url = (text: string): boolean => /^[A-Za-z0-9_-]+$/.test(text) && text.length >= 4;
-const looksLikeHex = (text: string): boolean => /^[0-9a-fA-F\s:]+$/.test(text) && text.replace(/[\s:]/g, '').length >= 2;
+const looksLikeHex = (text: string): boolean => {
+  const clean = text.replace(/[\s:]/g, '');
+  return /^[0-9a-fA-F\s:]+$/.test(text) && clean.length >= 2 && clean.length % 2 === 0;
+};
+
+/** A text-layer decode is only accepted when its output reads as text (or is a gzip stream to peel next). */
+function plausibleOutput(out: Uint8Array): boolean {
+  if (out.length === 0) return false;
+  if (out[0] === 0x1f && out[1] === 0x8b) return true;
+  const text = utf8Decode(out);
+  if (text.includes('�')) return false;
+  let printable = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!;
+    if (c === 9 || c === 10 || c === 13 || (c >= 0x20 && c !== 0x7f && !(c >= 0x80 && c < 0xa0))) printable++;
+  }
+  return printable / [...text].length >= 0.95;
+}
+const TEXT_LAYERS = new Set<CodecId>(['hex', 'base64', 'base64url']);
 
 /**
  * Burp-style "smart decode": peels one layer by trying likely decoders in order and returning the first that both
@@ -214,6 +245,7 @@ export async function smartDecode(bytes: Uint8Array): Promise<{ codec: CodecId; 
     if (id === 'gzip' && !(bytes[0] === 0x1f && bytes[1] === 0x8b)) continue;
     try {
       const out = await BY_ID.get(id)!.decode(bytes);
+      if (TEXT_LAYERS.has(id) && !plausibleOutput(out)) continue;
       if (out.length !== bytes.length || out.some((b, i) => b !== bytes[i])) return { codec: id, bytes: out };
     } catch {
       // Try the next candidate decoder.
