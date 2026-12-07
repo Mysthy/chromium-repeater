@@ -1,4 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { parseRequest } from '../../core/http/parse';
+import { buildSqlmapCommand, buildSqlmapFileCommand, buildSqlmapRequestFile, type SqlmapSource } from '../../core/integrations/sqlmap';
 import { findJwtsInRequest } from '../../core/jwt';
 import { deleteRepeaterTab, listRepeaterTabs, putRepeaterTab } from '../../shared/db';
 import type { RepeaterRun, RepeaterTab, RepeaterTarget } from '../../shared/model';
@@ -107,10 +109,12 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   const [viewRunId, setViewRunId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [detail, setDetail] = useState<Detail>('response');
+  const [sqlmapMsg, setSqlmapMsg] = useState<string | null>(null);
 
   const tabsRef = useRef<RepeaterTab[]>([]);
   const activeIdRef = useRef<string | null>(null);
   const mounted = useRef(true);
+  const sqlmapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const guard = useRef(createSendGuard()).current;
   const saverRef = useRef<TabSaver | null>(null);
   if (saverRef.current === null) {
@@ -156,6 +160,10 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
       mounted.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
+      if (sqlmapTimerRef.current !== null) {
+        clearTimeout(sqlmapTimerRef.current);
+        sqlmapTimerRef.current = null;
+      }
       flush();
     };
   }, [saver]);
@@ -363,6 +371,44 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
   sendRef.current = onSendClick;
   const submit = useCallback(() => sendRef.current(), []);
 
+  const showSqlmap = useCallback((msg: string) => {
+    if (sqlmapTimerRef.current !== null) clearTimeout(sqlmapTimerRef.current);
+    setSqlmapMsg(msg);
+    sqlmapTimerRef.current = setTimeout(() => {
+      sqlmapTimerRef.current = null;
+      if (mounted.current) setSqlmapMsg(curr => (curr === msg ? null : curr));
+    }, 3600);
+  }, []);
+
+  // Build a sqlmap hand-off from the active tab's raw request + its target. Nothing is sent; this only
+  // formats text for the user's own terminal, using the request's real header values.
+  const copySqlmap = async (kind: 'cmd' | 'file') => {
+    const tab = tabsRef.current.find(x => x.id === activeIdRef.current);
+    if (!tab) return;
+    const parsed = parseRequest(tab.raw);
+    if (!parsed.ok) {
+      showSqlmap(t('repeater.sqlmap.error'));
+      return;
+    }
+    const req = parsed.value;
+    const origin = targetOrigin(tab.target) ?? `${tab.target.scheme}://${formatHostPort(tab.target)}`;
+    const absolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(req.target);
+    const url = absolute ? req.target : origin + (req.target.startsWith('/') ? req.target : `/${req.target}`);
+    const src: SqlmapSource = { method: req.method, url, headers: req.headers, body: req.body };
+    try {
+      if (kind === 'cmd') {
+        const { command, bodyOmitted } = buildSqlmapCommand(src);
+        await navigator.clipboard.writeText(command);
+        showSqlmap(bodyOmitted ? t('repeater.sqlmap.copiedCmdNoBody') : t('repeater.sqlmap.copiedCmd'));
+      } else {
+        await navigator.clipboard.writeText(buildSqlmapRequestFile(src));
+        showSqlmap(t('repeater.sqlmap.copiedFile', { cmd: buildSqlmapFileCommand(src) }));
+      }
+    } catch {
+      showSqlmap(t('repeater.sqlmap.error'));
+    }
+  };
+
   /* ----------------------------------------------------------------- render */
 
   const sending = phase !== null;
@@ -421,6 +467,24 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
           <div className="repeater-col repeater-col-request">
             <div className="repeater-toolbar">
               <TargetFields target={activeTab.target} onChange={target => updateTab(activeTab.id, { target })} />
+              <div className="repeater-sqlmap" role="group" aria-label={t('repeater.sqlmap.aria')}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title={t('repeater.sqlmap.cmdTitle')}
+                  onClick={() => void copySqlmap('cmd')}
+                >
+                  {t('repeater.sqlmap.cmd')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title={t('repeater.sqlmap.fileTitle')}
+                  onClick={() => void copySqlmap('file')}
+                >
+                  {t('repeater.sqlmap.file')}
+                </button>
+              </div>
               <div className="repeater-send">
                 <button
                   type="button"
@@ -464,6 +528,7 @@ export function RepeaterPanel({ focusTabId }: { focusTabId?: string }) {
                     ? t('repeater.save.notSaved')
                     : t('repeater.save.saved')}
               </span>
+              {sqlmapMsg && <span className="repeater-sqlmap-msg" role="status">{sqlmapMsg}</span>}
             </div>
             {analysis.blocking && (
               <p id="repeater-send-why" className="repeater-why">{localizedExplanation}</p>

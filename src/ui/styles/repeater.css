@@ -270,6 +270,17 @@
   font-weight: 600;
 }
 
+.repeater-sqlmap {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.repeater-sqlmap-msg {
+  color: var(--accent, var(--text-dim));
+  font-weight: 500;
+}
+
 .repeater-hint {
   display: flex;
   gap: 14px;

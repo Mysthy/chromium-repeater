@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { hexdump, isProbablyText, utf8Decode } from '../../core/bytes';
 import { getHeader } from '../../core/http/headers';
+import { buildSqlmapCommand, buildSqlmapFileCommand, buildSqlmapRequestFile, type SqlmapSource } from '../../core/integrations/sqlmap';
 import type { Header } from '../../core/http/types';
 import { getBody, getExchange, putRepeaterTab } from '../../shared/db';
 import type { BodyInfo, Exchange } from '../../shared/model';
@@ -571,6 +572,33 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
     || '';
   const wireStatus = getWireStatus(activeExchange);
 
+  // Hand-off to sqlmap uses the real (unmasked) captured headers and body, like the "Copy raw" action:
+  // sqlmap needs the true Cookie/Authorization to reach the same state. Nothing is executed here.
+  const sqlmapSource = (): SqlmapSource => ({
+    method: activeExchange.method,
+    url: activeExchange.url,
+    headers: activeExchange.requestHeaders,
+    body: activeReqBytes ?? new Uint8Array(0),
+  });
+  const handleCopySqlmap = async () => {
+    try {
+      const { command, bodyOmitted } = buildSqlmapCommand(sqlmapSource());
+      await navigator.clipboard.writeText(command);
+      showTransientFeedback(bodyOmitted ? t('inspector.copiedSqlmapNoBody') : t('inspector.copiedSqlmap'));
+    } catch {
+      showTransientFeedback(t('inspector.sqlmapError'));
+    }
+  };
+  const handleCopySqlmapFile = async () => {
+    try {
+      const src = sqlmapSource();
+      await navigator.clipboard.writeText(buildSqlmapRequestFile(src));
+      showTransientFeedback(t('inspector.copiedSqlmapFile', { cmd: buildSqlmapFileCommand(src) }));
+    } catch {
+      showTransientFeedback(t('inspector.sqlmapError'));
+    }
+  };
+
   return (
     <section className="inspector" aria-label={t('inspector.aria')}>
       <div className="inspector-summary-bar">
@@ -597,6 +625,22 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
             onClick={() => void handleCopy(activeExchange.url, t('inspector.copiedUrl'))}
           >
             {t('inspector.copyUrl')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title={t('inspector.copySqlmapTitle')}
+            onClick={() => void handleCopySqlmap()}
+          >
+            {t('inspector.copySqlmap')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title={t('inspector.copySqlmapFileTitle')}
+            onClick={() => void handleCopySqlmapFile()}
+          >
+            {t('inspector.copySqlmapFile')}
           </button>
           <button
             type="button"
