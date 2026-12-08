@@ -5,6 +5,14 @@ import { EMPTY_SCOPE, type Scope, type ScopeRule } from '../core/scope';
 
 export type LanguageSetting = 'auto' | 'en' | 'ru';
 
+/** Connection to the execution-server companion (§12). Both empty ⇒ the feature stays off. */
+export interface ExecServerConfig {
+  /** Server origin, e.g. `http://127.0.0.1:8732`. Stored normalized (scheme + host, no path, no trailing slash). */
+  url: string;
+  /** Bearer token the server printed at startup. */
+  token: string;
+}
+
 export interface Settings {
   language: LanguageSetting;
   scope: Scope;
@@ -25,6 +33,12 @@ export interface Settings {
   redactExportsByDefault: boolean;
   /** Optional Collaborator / OOB config (§9). Empty fields ⇒ disabled; a real feature needs an external server. */
   collaborator: CollaboratorConfig;
+  /**
+   * Execution-server (§12) connection: the loopback companion server that runs real tools (sqlmap, …) outside the
+   * MV3 sandbox. Empty url/token ⇒ not configured; the Scanner's "Run on server" panel stays disabled. See
+   * src/background/execserver/client.ts. The token is the bearer the server prints at startup.
+   */
+  execServer: ExecServerConfig;
   /**
    * EXPERIMENTAL (§11): enable the raw-transport bridge to a native-messaging host. OFF by default. Raw transport
    * requires a separate native host binary installed outside the Web Store; with the flag on but no host present,
@@ -58,8 +72,31 @@ export const DEFAULT_SETTINGS: Settings = deepFreeze({
   searchMaxTotalBytes: 64 * MiB,
   redactExportsByDefault: true,
   collaborator: { serverUrl: '', baseDomain: '' },
+  execServer: { url: '', token: '' },
   rawTransportEnabled: false,
 });
+
+/** Longest accepted execution-server token; a real token is far shorter, this is only a defensive upper bound. */
+const MAX_EXEC_TOKEN_LEN = 4096;
+
+/**
+ * Validates the execution-server config defensively. The URL is accepted only as an http(s) URL and stored as a bare
+ * origin (scheme + host, no path/query/fragment, no trailing slash); anything else becomes ''. The token is trimmed
+ * and length-capped; anything non-string becomes ''. Both empty ⇒ the feature stays off.
+ */
+export function readExecServerConfig(raw: unknown): ExecServerConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<ExecServerConfig>;
+  let url = '';
+  if (typeof r.url === 'string' && r.url.trim()) {
+    try {
+      const parsed = new URL(r.url.trim());
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') url = `${parsed.protocol}//${parsed.host}`;
+    } catch { /* invalid URL ⇒ leave empty */ }
+  }
+  let token = '';
+  if (typeof r.token === 'string') token = r.token.trim().slice(0, MAX_EXEC_TOKEN_LEN);
+  return { url, token };
+}
 
 type NumericKey = 'maxBodyBytes' | 'bodyBudgetBytes' | 'maxConcurrentBodyReads' | 'maxExchanges'
   | 'maxBodyStoreBytes' | 'metadataRetentionDays' | 'cdpMaxResourceBufferSize' | 'cdpMaxTotalBufferSize'
@@ -153,6 +190,7 @@ export function mergeSettings(partial: Partial<Settings> | null = {}): Settings 
       : [...DEFAULT_SETTINGS.bodyMimeAllowlist],
     matchReplaceRules: readMatchReplaceRules(p.matchReplaceRules),
     collaborator: readCollaboratorConfig(p.collaborator),
+    execServer: readExecServerConfig(p.execServer),
   };
   if (p.language === 'auto' || p.language === 'en' || p.language === 'ru') {
     settings.language = p.language;

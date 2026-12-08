@@ -8,7 +8,7 @@ import { I18nProvider, LanguageToggle, useI18n } from '../i18n';
 import { formatBytes } from '../lib/format';
 import { sendMessage } from '../lib/runtime';
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/settings';
-import { onOpenRepeaterTab } from './events';
+import { onOpenExecTarget, onOpenRepeaterTab } from './events';
 
 // History is the start view; Repeater and Settings load on first open to keep the initial chunk small.
 // Intercept pulls in the CodeMirror RequestEditor: keep both tool panels out of the startup chunk.
@@ -93,8 +93,11 @@ function AppShell({
       setRepeaterNote(note ?? null);
       setView('repeater');
     });
+    // A "Run on server" from the inspector pushes a request into the Scanner's exec panel; surface that view.
+    const unsubExec = onOpenExecTarget(() => setView('scanner'));
     return () => {
       unsubRepeater();
+      unsubExec();
     };
   }, [refreshStorageStatus]);
 

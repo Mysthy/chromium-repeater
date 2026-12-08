@@ -17,6 +17,7 @@ import { registerRepeaterListeners } from './repeater/listeners';
 import { RepeaterService } from './repeater/service';
 import { recoverPendingRuns } from './repeater/store';
 import { ActiveScanService } from './scanner/active-service';
+import { ExecServerService } from './execserver/service';
 import { SettingsStore } from './settings-store';
 import { StorageWriter } from './storage/writer';
 import { WsRepeaterService } from './wsrepeater/service';
@@ -37,6 +38,7 @@ export interface BackgroundContext {
   manager: CaptureManager;
   intruder: IntruderService;
   activeScanner: ActiveScanService;
+  execserver: ExecServerService;
   intercept: InterceptService;
   wsrepeater: WsRepeaterService;
   collaborator: CollaboratorService;
@@ -67,6 +69,8 @@ const recoverRepeater = ({ now }: { now: number }) =>
   recoverPendingRuns(now, message => context?.broadcast(message));
 const recoverIntruder = ({ now }: { now: number }) =>
   context?.intruder ? context.intruder.recover(now) : Promise.resolve();
+const recoverExecServer = () =>
+  context?.execserver ? context.execserver.recover() : Promise.resolve();
 
 export function startBackground(): BackgroundContext {
   const bootTime = Date.now();
@@ -100,11 +104,13 @@ export function startBackground(): BackgroundContext {
   const repeater = new RepeaterService({ correlator: repeaterCorrelator, getSettings: () => settings.get(), broadcast });
   const intruder = new IntruderService({ repeater, getSettings: () => settings.get(), broadcast });
   const activeScanner = new ActiveScanService({ repeater, getSettings: () => settings.get(), broadcast });
+  const execserver = new ExecServerService({ getSettings: () => settings.get(), broadcast });
   const wsrepeater = new WsRepeaterService({ getSettings: () => settings.get(), broadcast });
   // Offline Collaborator scaffold: ships the never-configured offline provider (no external interaction server).
   const collaborator = new CollaboratorService({ getSettings: () => settings.get(), broadcast });
   const rawtransport = new RawTransportBridge({ getSettings: () => settings.get() });
   if (!onBootHooks.includes(recoverIntruder)) onBootHooks.push(recoverIntruder);
+  if (!onBootHooks.includes(recoverExecServer)) onBootHooks.push(recoverExecServer);
 
   const handlers: RequestHandlers = {
     async 'capture/start'(request) {
@@ -170,6 +176,27 @@ export function startBackground(): BackgroundContext {
     },
     async 'scanner/active-stop'(request) {
       activeScanner.stop(request.scanId);
+      return { ok: true };
+    },
+    async 'execserver/health'(request) {
+      try {
+        const override: { url?: string; token?: string } = {};
+        if (request.url !== undefined) override.url = request.url;
+        if (request.token !== undefined) override.token = request.token;
+        return { ok: true, health: await execserver.health(override) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'execserver/run'(request) {
+      try {
+        return { ok: true, jobId: await execserver.run(request.request) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async 'execserver/cancel'(request) {
+      await execserver.cancel(request.jobId);
       return { ok: true };
     },
     async 'intercept/enable'(request) {
@@ -314,6 +341,6 @@ export function startBackground(): BackgroundContext {
     await runBootHooks({ now: bootTime });
   })();
 
-  context = { settings, writer, manager, intruder, activeScanner, intercept: intercept!, wsrepeater, collaborator, rawtransport, init, handlers, broadcast, bootHooks: onBootHooks };
+  context = { settings, writer, manager, intruder, activeScanner, execserver, intercept: intercept!, wsrepeater, collaborator, rawtransport, init, handlers, broadcast, bootHooks: onBootHooks };
   return context;
 }

@@ -25,8 +25,17 @@ test('documented defaults', () => {
     scope: undefined, bodyMimeAllowlist: undefined, bodiesOnlyInScope: true, maxBodyBytes: 5 * MiB, bodyBudgetBytes: 64 * MiB,
     maxConcurrentBodyReads: 2, maxExchanges: 50000, maxBodyStoreBytes: 512 * MiB, metadataRetentionDays: 30,
     cdpMaxResourceBufferSize: 10 * MiB, cdpMaxTotalBufferSize: 100 * MiB, searchMaxBytesPerBody: MiB, searchMaxTotalBytes: 64 * MiB,
-    redactExportsByDefault: true, matchReplaceRules: [], collaborator: { serverUrl: '', baseDomain: '' }, rawTransportEnabled: false,
+    redactExportsByDefault: true, matchReplaceRules: [], collaborator: { serverUrl: '', baseDomain: '' },
+    execServer: { url: '', token: '' }, rawTransportEnabled: false,
   });
+});
+test('execServer config normalizes the URL to an origin and trims the token defensively', () => {
+  assert.deepEqual(mergeSettings({ execServer: { url: '', token: '' } }).execServer, { url: '', token: '' });
+  const ok = mergeSettings({ execServer: { url: 'http://127.0.0.1:8732/jobs/', token: '  abc123  ' } }).execServer;
+  assert.deepEqual(ok, { url: 'http://127.0.0.1:8732', token: 'abc123' });
+  // Non-http(s) schemes are rejected; a non-string token/config collapses to empty.
+  assert.deepEqual(mergeSettings({ execServer: { url: 'ftp://x/', token: 5 } } as never).execServer, { url: '', token: '' });
+  assert.deepEqual(mergeSettings({ execServer: 'x' } as never).execServer, { url: '', token: '' });
 });
 test('collaborator config validates URL and base domain defensively', () => {
   assert.deepEqual(mergeSettings({ collaborator: { serverUrl: '', baseDomain: '' } }).collaborator, { serverUrl: '', baseDomain: '' });
