@@ -4,6 +4,7 @@ import type { GrepExtractRule, GrepMatchRule } from '../core/intruder/extract';
 import type { ActiveScanStatus, CaptureSource, ExchangeSummary, InterceptedRequest, InterceptTabState,
   IntruderAttackStatus, IntruderResult, RepeaterRunStatus, RepeaterTarget } from './model';
 import type { ActiveFinding } from '../core/scanner/active';
+import type { HealthResponse, ScanJobRequest, StreamEvent } from '../core/execserver/protocol';
 import type { WebSocketMode } from './websocket';
 import type { WsFrameKind } from '../core/wsrepeater/frame';
 import type { WsRepeaterSession } from './wsrepeater';
@@ -36,6 +37,9 @@ export type PortMessage =
   | { type: 'active-scan-progress'; scanId: string; status: ActiveScanStatus;
       done: number; total: number; sent: number; skipped: number; errors: number }
   | { type: 'active-scan-finding'; scanId: string; finding: ActiveFinding }
+  | { type: 'exec-job-event'; jobId: string; event: StreamEvent }
+  | { type: 'exec-job-error'; jobId: string; error: string }
+  | { type: 'exec-job-closed'; jobId: string; done: boolean }
   | { type: 'intercept-state'; tabs: InterceptTabState[] }
   | { type: 'intercept-paused'; request: InterceptedRequest }
   | { type: 'intercept-resolved'; tabId: number; id: string; action: 'forward' | 'drop' };
@@ -80,6 +84,12 @@ export interface RequestMap {
   'intruder/delete': Route<{ attackId: string }>;
   'scanner/active-start': Route<{ scan: StartActiveScanRequest }, { scanId: string }>;
   'scanner/active-stop': Route<{ scanId: string }>;
+  /** §12 execution server: probe `/health` (optionally overriding URL/token to test the form before saving). */
+  'execserver/health': Route<{ url?: string; token?: string }, { health: HealthResponse }>;
+  /** §12 execution server: submit a built job; the SW streams its events over the history port. */
+  'execserver/run': Route<{ request: ScanJobRequest }, { jobId: string }>;
+  /** §12 execution server: cancel a running job (aborts the stream and POSTs /cancel). */
+  'execserver/cancel': Route<{ jobId: string }>;
   'intercept/enable': Route<{ tabId: number }>;
   'intercept/disable': Route<{ tabId: number }>;
   'intercept/state': Route<Empty, { tabs: InterceptTabState[]; pending: InterceptedRequest[] }>;
@@ -158,6 +168,23 @@ function isStartIntruder(a: unknown): a is StartIntruderRequest {
     && typeof a.concurrency === 'number' && Number.isFinite(a.concurrency) && a.concurrency >= 1;
 }
 
+/**
+ * Loose structural check of a ScanJobRequest the UI built. The execution server is the real trust boundary and
+ * re-validates every field (and the per-tool option allow-list) before spawning anything, so this only rejects
+ * obviously-malformed messages rather than re-implementing the full protocol validator.
+ */
+function isScanJobRequestLike(r: unknown): r is ScanJobRequest {
+  if (!record(r) || r.v !== 1 || typeof r.tool !== 'string' || !r.tool) return false;
+  const t = r.target;
+  if (!record(t) || typeof t.method !== 'string' || !t.method || typeof t.url !== 'string' || !t.url || !Array.isArray(t.headers)) {
+    return false;
+  }
+  if (t.body !== undefined && typeof t.body !== 'string') return false;
+  if (r.focus !== undefined && !Array.isArray(r.focus)) return false;
+  if (r.options !== undefined && !record(r.options)) return false;
+  return true;
+}
+
 export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
   if (!record(x)) return false;
   switch (x.type) {
@@ -188,6 +215,10 @@ export function isRuntimeRequest(x: unknown): x is RuntimeRequest {
         && (s.throttleMs === undefined || (typeof s.throttleMs === 'number' && Number.isFinite(s.throttleMs) && s.throttleMs >= 0));
     }
     case 'scanner/active-stop': return typeof x.scanId === 'string' && !!x.scanId;
+    case 'execserver/health':
+      return (x.url === undefined || typeof x.url === 'string') && (x.token === undefined || typeof x.token === 'string');
+    case 'execserver/run': return isScanJobRequestLike(x.request);
+    case 'execserver/cancel': return typeof x.jobId === 'string' && !!x.jobId;
     case 'intercept/enable':
     case 'intercept/disable':
     case 'intercept/forward-all': return validTab(x.tabId);

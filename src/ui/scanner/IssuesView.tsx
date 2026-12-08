@@ -8,6 +8,7 @@ import { inScope } from '../../core/scope';
 import { loadSettings } from '../lib/settings';
 import { connectHistoryPort, sendMessage } from '../lib/runtime';
 import { useI18n, type MessageKey } from '../i18n';
+import { ExecPanel } from './ExecPanel';
 import '../styles/scanner.css';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -218,6 +219,8 @@ export function IssuesView() {
           </>
         )}
       </section>
+
+      <ExecPanel />
 
       <div className="scanner-body">
         {error

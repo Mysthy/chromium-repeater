@@ -198,6 +198,8 @@ export const HISTORY_EN = {
   'inspector.copySqlmapFileTitle': 'Copies the raw HTTP request to save as request.txt, then run: sqlmap -r request.txt',
   'inspector.copiedSqlmapFile': 'Copied raw request — save as request.txt, then run: {cmd}',
   'inspector.sqlmapError': 'Could not build sqlmap command',
+  'inspector.runOnServer': 'Run on server',
+  'inspector.runOnServerTitle': 'Send this request to the Scanner’s execution-server panel to run a tool (sqlmap, …) against it. Authorized testing only.',
   'inspector.sendToRepeater': 'Send to Repeater',
   'inspector.sendingRepeater': 'Sending...',
   'inspector.sentToRepeater': 'Sent to Repeater',

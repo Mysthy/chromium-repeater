@@ -5,7 +5,7 @@ import { buildSqlmapCommand, buildSqlmapFileCommand, buildSqlmapRequestFile, typ
 import type { Header } from '../../core/http/types';
 import { getBody, getExchange, putRepeaterTab } from '../../shared/db';
 import type { BodyInfo, Exchange } from '../../shared/model';
-import { openRepeaterTab } from '../app/events';
+import { openExecTarget, openRepeaterTab } from '../app/events';
 import { useI18n } from '../i18n';
 import { localizeBodyState, localizeHeaderProvenance } from '../i18n/historyHelpers';
 import { formatBytes, formatDateTime, getGapInfo, getWireStatus } from '../lib/format';
@@ -598,6 +598,13 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
       showTransientFeedback(t('inspector.sqlmapError'));
     }
   };
+  // Hand the captured request (unmasked, like "Copy raw") to the Scanner's execution-server panel. Nothing runs here;
+  // the panel derives injection points and submits the job to the local companion server under the user's control.
+  const handleRunOnServer = () => {
+    const src = sqlmapSource();
+    const body = src.body.byteLength > 0 && isProbablyText(src.body) ? utf8Decode(src.body) : undefined;
+    openExecTarget({ method: src.method, url: src.url, headers: src.headers.map(h => ({ ...h })), ...(body ? { body } : {}) });
+  };
 
   return (
     <section className="inspector" aria-label={t('inspector.aria')}>
@@ -641,6 +648,14 @@ export function ExchangeInspector(props: ExchangeInspectorProps) {
             onClick={() => void handleCopySqlmapFile()}
           >
             {t('inspector.copySqlmapFile')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title={t('inspector.runOnServerTitle')}
+            onClick={handleRunOnServer}
+          >
+            {t('inspector.runOnServer')}
           </button>
           <button
             type="button"

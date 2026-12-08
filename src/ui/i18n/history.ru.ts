@@ -200,6 +200,8 @@ export const HISTORY_RU: Record<keyof typeof HISTORY_EN, string> = {
   'inspector.copySqlmapFileTitle': 'Копирует сырой HTTP-запрос, чтобы сохранить как request.txt и запустить: sqlmap -r request.txt',
   'inspector.copiedSqlmapFile': 'Сырой запрос скопирован — сохраните как request.txt и запустите: {cmd}',
   'inspector.sqlmapError': 'Не удалось собрать команду sqlmap',
+  'inspector.runOnServer': 'Запустить на сервере',
+  'inspector.runOnServerTitle': 'Отправить этот запрос в панель сервера выполнения в Сканере, чтобы запустить инструмент (sqlmap, …) по нему. Только для авторизованного тестирования.',
   'inspector.sendToRepeater': 'В Повторитель',
   'inspector.sendingRepeater': 'Отправка...',
   'inspector.sentToRepeater': 'Отправлено в Повторитель',
